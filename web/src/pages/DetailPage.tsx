@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  Cpu,
   Film,
   Layers,
   Play,
@@ -417,15 +416,6 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
                       : '立即播放'}
                   </button>
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => handleStartPlay(playTarget, resumeTicks, '1080p8m')}
-                  className="vc-btn-glass inline-flex h-12 items-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-5 text-sm font-medium text-slate-100 backdrop-blur-md"
-                >
-                  <Cpu className="h-4 w-4 text-sky-400" />
-                  核显 1080P 兼容流
-                </button>
               </div>
             )}
           </div>
