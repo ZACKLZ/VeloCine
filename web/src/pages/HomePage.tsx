@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Info, Play, Star } from 'lucide-react';
 import { HorizontalRow } from '../components/HorizontalRow';
 import { MediaCard } from '../components/MediaCard';
+import { SmartImage } from '../components/SmartImage';
 import { api, formatTicks, getEmbyImageUrl } from '../lib/api';
 import type { EmbyItem, LibraryLatestSection } from '../types';
 
@@ -86,14 +87,6 @@ export function HomePage({ onSelectLibrary, onSelectItem }: HomePageProps) {
   }
 
   const activeHero = heroItems[heroIdx % Math.max(1, heroItems.length)];
-  const heroBackdropId = activeHero
-    ? activeHero.BackdropImageTags?.length
-      ? activeHero.Id
-      : activeHero.ParentBackdropItemId || activeHero.SeriesId || activeHero.Id
-    : '';
-  const heroBackdropTag = activeHero
-    ? activeHero.BackdropImageTags?.[0] || activeHero.ParentBackdropImageTags?.[0]
-    : undefined;
   const heroHasLogo = Boolean(activeHero?.ImageTags?.Logo && !logoFailedIds[activeHero.Id]);
 
   return (
@@ -105,11 +98,35 @@ export function HomePage({ onSelectLibrary, onSelectItem }: HomePageProps) {
           onMouseLeave={() => setHeroPaused(false)}
           className="relative h-[360px] w-full overflow-hidden bg-slate-950 md:h-[470px]"
         >
-          <img
+          <SmartImage
             key={activeHero.Id}
-            src={getEmbyImageUrl(heroBackdropId, 'Backdrop', 1440, heroBackdropTag)}
+            srcs={[
+              activeHero.BackdropImageTags?.length
+                ? getEmbyImageUrl(activeHero.Id, 'Backdrop', 1440, activeHero.BackdropImageTags[0])
+                : null,
+              activeHero.ParentBackdropItemId
+                ? getEmbyImageUrl(
+                    activeHero.ParentBackdropItemId,
+                    'Backdrop',
+                    1440,
+                    activeHero.ParentBackdropImageTags?.[0]
+                  )
+                : null,
+              activeHero.ImageTags?.Thumb
+                ? getEmbyImageUrl(activeHero.Id, 'Thumb', 1440, activeHero.ImageTags.Thumb)
+                : null,
+              activeHero.SeriesId
+                ? getEmbyImageUrl(activeHero.SeriesId, 'Backdrop', 1440)
+                : null,
+              activeHero.ImageTags?.Primary
+                ? getEmbyImageUrl(activeHero.Id, 'Primary', 1200, activeHero.ImageTags.Primary)
+                : null,
+            ]}
             alt={activeHero.Name}
             className="absolute inset-0 h-full w-full object-cover object-center transition duration-700"
+            fallback={
+              <div className="absolute inset-0 bg-gradient-to-br from-sky-950/40 via-slate-950 to-slate-950" />
+            }
           />
 
           {/* Cinema Vignettes */}

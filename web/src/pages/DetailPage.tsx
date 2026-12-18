@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { CompatDialog } from '../components/CompatDialog';
 import { HorizontalRow } from '../components/HorizontalRow';
+import { SmartImage } from '../components/SmartImage';
 import { api, formatTicks, getEmbyImageUrl } from '../lib/api';
 import {
   formatMediaSourceMeta,
@@ -48,7 +49,6 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
   const [mediaSources, setMediaSources] = useState<MediaSource[]>([]);
   const [selectedSourceId, setSelectedSourceId] = useState<string>('');
   const [logoFailed, setLogoFailed] = useState(false);
-  const [posterFailed, setPosterFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [pendingPlay, setPendingPlay] = useState<{
@@ -78,7 +78,6 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
     setMediaSources([]);
     setSelectedSourceId('');
     setLogoFailed(false);
-    setPosterFailed(false);
 
     api
       .getItem(itemId)
@@ -229,13 +228,29 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
     <div className="pb-14">
       {/* Full-bleed Cinema Hero */}
       <div className="relative overflow-hidden border-b border-white/10">
-        <img
-          src={getEmbyImageUrl(backdropId, 'Backdrop', 1440, backdropTag)}
+        <SmartImage
+          srcs={[
+            item.BackdropImageTags?.length
+              ? getEmbyImageUrl(item.Id, 'Backdrop', 1440, item.BackdropImageTags[0])
+              : null,
+            item.ParentBackdropItemId
+              ? getEmbyImageUrl(
+                  item.ParentBackdropItemId,
+                  'Backdrop',
+                  1440,
+                  item.ParentBackdropImageTags?.[0]
+                )
+              : null,
+            item.ImageTags?.Thumb
+              ? getEmbyImageUrl(item.Id, 'Thumb', 1440, item.ImageTags.Thumb)
+              : null,
+            item.ImageTags?.Primary
+              ? getEmbyImageUrl(item.Id, 'Primary', 1200, item.ImageTags.Primary)
+              : null,
+          ]}
           alt={item.Name}
           className="absolute inset-0 h-full w-full object-cover opacity-45"
-          onError={(e) => {
-            (e.currentTarget as HTMLImageElement).style.display = 'none';
-          }}
+          fallback={null}
         />
         <div className="absolute inset-0 bg-gradient-to-r from-[#090d16] via-[#090d16]/80 to-[#090d16]/45" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/35 to-black/30" />
@@ -243,18 +258,29 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
         <div className="relative mx-auto flex max-w-[1600px] flex-col gap-7 px-4 py-6 md:flex-row md:px-8 md:py-10">
           <div className="hidden md:block shrink-0">
             <div className="w-56 overflow-hidden rounded-2xl border border-white/15 bg-slate-900 shadow-2xl">
-              {!posterFailed ? (
-                <img
-                  src={getEmbyImageUrl(item.Id, 'Primary', 480, item.ImageTags?.Primary)}
-                  alt={item.Name}
-                  onError={() => setPosterFailed(true)}
-                  className="aspect-[2/3] w-full object-cover"
-                />
-              ) : (
-                <div className="flex aspect-[2/3] w-full items-center justify-center text-slate-600">
-                  <Film className="h-12 w-12" />
-                </div>
-              )}
+              <SmartImage
+                srcs={[
+                  item.ImageTags?.Primary
+                    ? getEmbyImageUrl(item.Id, 'Primary', 480, item.ImageTags.Primary)
+                    : null,
+                  item.SeriesId && item.SeriesPrimaryImageTag
+                    ? getEmbyImageUrl(item.SeriesId, 'Primary', 480, item.SeriesPrimaryImageTag)
+                    : null,
+                  item.BackdropImageTags?.length
+                    ? getEmbyImageUrl(item.Id, 'Backdrop', 640, item.BackdropImageTags[0])
+                    : null,
+                ]}
+                alt={item.Name}
+                className="aspect-[2/3] w-full object-cover"
+                fallback={
+                  <div className="flex aspect-[2/3] w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-800/80 to-slate-950 p-4 text-center text-slate-500">
+                    <Film className="h-12 w-12 opacity-60" />
+                    <span className="line-clamp-2 text-xs font-medium text-slate-400">
+                      {item.Name}
+                    </span>
+                  </div>
+                }
+              />
             </div>
           </div>
 
@@ -472,9 +498,27 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
             <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
               {episodes.map((ep) => {
                 const epPct = ep.UserData?.PlayedPercentage || 0;
-                const epImg = ep.ImageTags?.Primary
-                  ? getEmbyImageUrl(ep.Id, 'Primary', 360, ep.ImageTags.Primary)
-                  : getEmbyImageUrl(item.Id, 'Backdrop', 360, backdropTag);
+                const epNumStr = String(ep.IndexNumber ?? '?').padStart(2, '0');
+                const epImgSrcs = [
+                  ep.ImageTags?.Primary
+                    ? getEmbyImageUrl(ep.Id, 'Primary', 360, ep.ImageTags.Primary)
+                    : null,
+                  ep.ImageTags?.Thumb
+                    ? getEmbyImageUrl(ep.Id, 'Thumb', 360, ep.ImageTags.Thumb)
+                    : null,
+                  ep.ParentThumbItemId
+                    ? getEmbyImageUrl(ep.ParentThumbItemId, 'Thumb', 360, ep.ParentThumbImageTag)
+                    : null,
+                  item.BackdropImageTags?.length || item.ParentBackdropItemId
+                    ? getEmbyImageUrl(backdropId, 'Backdrop', 360, backdropTag)
+                    : null,
+                  item.ImageTags?.Thumb
+                    ? getEmbyImageUrl(item.Id, 'Thumb', 360, item.ImageTags.Thumb)
+                    : null,
+                  item.ImageTags?.Primary
+                    ? getEmbyImageUrl(item.Id, 'Primary', 360, item.ImageTags.Primary)
+                    : null,
+                ];
 
                 return (
                   <button
@@ -491,11 +535,19 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
                     }`}
                   >
                     <div className="relative h-20 w-36 shrink-0 overflow-hidden rounded-xl bg-slate-900">
-                      <img
-                        src={epImg}
+                      <SmartImage
+                        srcs={epImgSrcs}
                         alt={ep.Name}
                         loading="lazy"
                         className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                        fallback={
+                          <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-slate-800/90 via-slate-900 to-slate-950 text-slate-400">
+                            <Film className="h-5 w-5 text-slate-500/70" />
+                            <span className="text-[11px] font-semibold tracking-wider text-slate-400">
+                              EP {epNumStr}
+                            </span>
+                          </div>
+                        }
                       />
                       <div className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition group-hover:bg-black/35 group-hover:opacity-100">
                         <Play className="h-6 w-6 fill-white text-white" />
@@ -542,18 +594,21 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
                 className="flex w-28 shrink-0 snap-start flex-col items-center text-center"
               >
                 <div className="h-24 w-24 overflow-hidden rounded-full border border-white/15 bg-slate-800 shadow-lg">
-                  {person.PrimaryImageTag ? (
-                    <img
-                      src={getEmbyImageUrl(person.Id, 'Primary', 180, person.PrimaryImageTag)}
-                      alt={person.Name}
-                      loading="lazy"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-lg font-bold text-slate-400">
-                      {person.Name.slice(0, 1)}
-                    </div>
-                  )}
+                  <SmartImage
+                    srcs={[
+                      person.PrimaryImageTag
+                        ? getEmbyImageUrl(person.Id, 'Primary', 180, person.PrimaryImageTag)
+                        : null,
+                    ]}
+                    alt={person.Name}
+                    loading="lazy"
+                    className="h-full w-full object-cover"
+                    fallback={
+                      <div className="flex h-full w-full items-center justify-center text-lg font-bold text-slate-400">
+                        {person.Name.slice(0, 1)}
+                      </div>
+                    }
+                  />
                 </div>
                 <div className="mt-2 line-clamp-1 text-xs font-semibold text-slate-200">
                   {person.Name}

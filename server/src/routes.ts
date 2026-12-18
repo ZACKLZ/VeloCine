@@ -412,14 +412,30 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const session = requireSession(req, reply);
     if (!session) return;
 
-    const upstream = await fetchEmbyImage(
-      session,
-      req.params.itemId,
-      req.params.imageType,
-      req.query
-    );
+    let upstream: Response;
+    try {
+      upstream = await fetchEmbyImage(
+        session,
+        req.params.itemId,
+        req.params.imageType,
+        req.query
+      );
+    } catch (err) {
+      const status = err instanceof Error && err.name === 'AbortError' ? 504 : 502;
+      req.log.warn(
+        {
+          itemId: req.params.itemId,
+          imageType: req.params.imageType,
+          err: err instanceof Error ? err.message : String(err),
+        },
+        'emby image fetch failed'
+      );
+      return reply.code(status).header('Cache-Control', 'no-store').send();
+    }
+
     if (!upstream.ok) {
-      return reply.code(upstream.status).send();
+      upstream.body?.cancel().catch(() => {});
+      return reply.code(upstream.status).header('Cache-Control', 'no-store').send();
     }
     reply.code(200);
     const ct = upstream.headers.get('content-type') || 'image/jpeg';

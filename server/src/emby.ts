@@ -57,11 +57,12 @@ async function embyFetch(
     deviceId?: string;
     body?: unknown;
     timeoutMs?: number;
+    accept?: string;
   } = {}
 ): Promise<Response> {
   const url = `${config.embyUrl}${path.startsWith('/') ? path : `/${path}`}`;
   const headers: Record<string, string> = {
-    Accept: 'application/json',
+    Accept: options.accept || 'application/json',
     'X-Emby-Authorization': buildEmbyAuthHeader(
       options.session?.deviceId || options.deviceId || 'velocine-default',
       options.session?.embyToken
@@ -213,7 +214,7 @@ export async function getItems(
 
 export async function getItemDetail(session: UserSession, itemId: string) {
   return embyJson<any>(
-    `/emby/Users/${session.embyUserId}/Items/${encodeURIComponent(itemId)}?Fields=Overview,Genres,People,MediaSources,RunTimeTicks,ProductionYear,CommunityRating,OfficialRating,BackdropImageTags`,
+    `/emby/Users/${session.embyUserId}/Items/${encodeURIComponent(itemId)}?Fields=Overview,Genres,People,MediaSources,RunTimeTicks,ProductionYear,CommunityRating,OfficialRating,BackdropImageTags,ParentBackdropItemId,ParentThumbItemId`,
     { session }
   );
 }
@@ -231,7 +232,9 @@ export async function getSeasons(session: UserSession, seriesId: string) {
 export async function getEpisodes(session: UserSession, seriesId: string, seasonId?: string) {
   const qs = new URLSearchParams({
     UserId: session.embyUserId,
-    Fields: 'Overview,MediaSources,RunTimeTicks,PrimaryImageAspectRatio',
+    Fields:
+      'Overview,MediaSources,RunTimeTicks,PrimaryImageAspectRatio,ParentBackdropItemId,ParentThumbItemId,BackdropImageTags',
+    EnableImageTypes: 'Primary,Backdrop,Thumb',
   });
   if (seasonId) qs.set('SeasonId', seasonId);
   return embyJson<{ Items: any[] }>(`/emby/Shows/${encodeURIComponent(seriesId)}/Episodes?${qs}`, {
@@ -372,7 +375,8 @@ export async function fetchEmbyImage(
   const safeType = encodeURIComponent(imageType || 'Primary');
   return embyFetch(`/emby/Items/${encodeURIComponent(itemId)}/Images/${safeType}?${qs}`, {
     session,
-    timeoutMs: 10000,
+    accept: 'image/webp,image/avif,image/*,*/*;q=0.8',
+    timeoutMs: 7000,
   });
 }
 

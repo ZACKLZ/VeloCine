@@ -1,7 +1,7 @@
-import { useState } from 'react';
 import { Film, FolderOpen, Play } from 'lucide-react';
 import { getEmbyImageUrl } from '../lib/api';
 import type { EmbyItem } from '../types';
+import { SmartImage } from './SmartImage';
 
 export type MediaCardVariant = 'poster' | 'landscape' | 'library';
 
@@ -13,57 +13,71 @@ interface MediaCardProps {
   onSelect: (item: EmbyItem) => void;
 }
 
-function resolveCardImage(item: EmbyItem, variant: MediaCardVariant): string | null {
+function resolveCardImages(item: EmbyItem, variant: MediaCardVariant): string[] {
+  const urls: string[] = [];
+
   if (variant === 'library') {
     if (item.ImageTags?.Primary) {
-      return getEmbyImageUrl(item.Id, 'Primary', 640, item.ImageTags.Primary);
+      urls.push(getEmbyImageUrl(item.Id, 'Primary', 640, item.ImageTags.Primary));
     }
     if (item.BackdropImageTags?.length) {
-      return getEmbyImageUrl(item.Id, 'Backdrop', 640, item.BackdropImageTags[0]);
+      urls.push(getEmbyImageUrl(item.Id, 'Backdrop', 640, item.BackdropImageTags[0]));
     }
-    return null;
+    if (item.ImageTags?.Thumb) {
+      urls.push(getEmbyImageUrl(item.Id, 'Thumb', 640, item.ImageTags.Thumb));
+    }
+    return urls;
   }
 
   if (variant === 'landscape') {
     if (item.ImageTags?.Thumb) {
-      return getEmbyImageUrl(item.Id, 'Thumb', 560, item.ImageTags.Thumb);
+      urls.push(getEmbyImageUrl(item.Id, 'Thumb', 560, item.ImageTags.Thumb));
     }
     if (item.BackdropImageTags?.length) {
-      return getEmbyImageUrl(item.Id, 'Backdrop', 560, item.BackdropImageTags[0]);
+      urls.push(getEmbyImageUrl(item.Id, 'Backdrop', 560, item.BackdropImageTags[0]));
     }
     if (item.Type === 'Episode' && item.ImageTags?.Primary) {
-      return getEmbyImageUrl(item.Id, 'Primary', 560, item.ImageTags.Primary);
+      urls.push(getEmbyImageUrl(item.Id, 'Primary', 560, item.ImageTags.Primary));
     }
     if (item.ParentThumbItemId) {
-      return getEmbyImageUrl(item.ParentThumbItemId, 'Thumb', 560, item.ParentThumbImageTag);
+      urls.push(getEmbyImageUrl(item.ParentThumbItemId, 'Thumb', 560, item.ParentThumbImageTag));
     }
     if (item.ParentBackdropItemId) {
-      return getEmbyImageUrl(
-        item.ParentBackdropItemId,
-        'Backdrop',
-        560,
-        item.ParentBackdropImageTags?.[0]
+      urls.push(
+        getEmbyImageUrl(
+          item.ParentBackdropItemId,
+          'Backdrop',
+          560,
+          item.ParentBackdropImageTags?.[0]
+        )
       );
     }
     if (item.SeriesId) {
-      return getEmbyImageUrl(item.SeriesId, 'Backdrop', 560);
+      urls.push(getEmbyImageUrl(item.SeriesId, 'Backdrop', 560));
+      if (item.SeriesPrimaryImageTag) {
+        urls.push(getEmbyImageUrl(item.SeriesId, 'Primary', 560, item.SeriesPrimaryImageTag));
+      }
     }
-    return item.ImageTags?.Primary
-      ? getEmbyImageUrl(item.Id, 'Primary', 560, item.ImageTags.Primary)
-      : null;
+    if (item.ImageTags?.Primary) {
+      urls.push(getEmbyImageUrl(item.Id, 'Primary', 560, item.ImageTags.Primary));
+    }
+    return urls;
   }
 
   // poster
   if (item.ImageTags?.Primary) {
-    return getEmbyImageUrl(item.Id, 'Primary', 420, item.ImageTags.Primary);
+    urls.push(getEmbyImageUrl(item.Id, 'Primary', 420, item.ImageTags.Primary));
   }
-  if (item.SeriesId && item.SeriesPrimaryImageTag) {
-    return getEmbyImageUrl(item.SeriesId, 'Primary', 420, item.SeriesPrimaryImageTag);
+  if (item.SeriesId) {
+    urls.push(getEmbyImageUrl(item.SeriesId, 'Primary', 420, item.SeriesPrimaryImageTag));
   }
   if (item.BackdropImageTags?.length) {
-    return getEmbyImageUrl(item.Id, 'Backdrop', 480, item.BackdropImageTags[0]);
+    urls.push(getEmbyImageUrl(item.Id, 'Backdrop', 480, item.BackdropImageTags[0]));
   }
-  return null;
+  if (item.ImageTags?.Thumb) {
+    urls.push(getEmbyImageUrl(item.Id, 'Thumb', 480, item.ImageTags.Thumb));
+  }
+  return urls;
 }
 
 export function MediaCard({
@@ -74,49 +88,46 @@ export function MediaCard({
   onSelect,
 }: MediaCardProps) {
   const effectiveVariant: MediaCardVariant = variant || (landscape ? 'landscape' : 'poster');
-  const [imgFailed, setImgFailed] = useState(false);
-
-  const imgSrc = resolveCardImage(item, effectiveVariant);
+  const imgSrcs = resolveCardImages(item, effectiveVariant);
   const progress = item.UserData?.PlayedPercentage ?? 0;
 
   if (effectiveVariant === 'library') {
-    const hasImage = Boolean(imgSrc && !imgFailed);
+    const libraryFallback = (
+      <>
+        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950 text-slate-600">
+          <FolderOpen className="h-10 w-10" />
+        </div>
+        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 flex items-end justify-between p-3.5">
+          <div>
+            <div className="text-sm font-bold tracking-tight text-white drop-shadow md:text-base">
+              {item.Name}
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-300/80">
+              {item.CollectionType === 'movies'
+                ? '电影库'
+                : item.CollectionType === 'tvshows'
+                  ? '剧集库'
+                  : '媒体库'}
+            </div>
+          </div>
+        </div>
+      </>
+    );
+
     return (
       <button
         type="button"
         onClick={() => onSelect(item)}
         className={`group relative aspect-video overflow-hidden rounded-2xl border border-white/10 bg-slate-900 text-left shadow-lg transition duration-300 hover:-translate-y-1 hover:border-sky-400/70 hover:shadow-[0_14px_28px_-8px_rgba(56,189,248,0.28)] active:scale-[0.96] ${className}`}
       >
-        {hasImage ? (
-          <img
-            src={imgSrc!}
-            alt={item.Name}
-            loading="lazy"
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-            onError={() => setImgFailed(true)}
-          />
-        ) : (
-          <>
-            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950 text-slate-600">
-              <FolderOpen className="h-10 w-10" />
-            </div>
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 flex items-end justify-between p-3.5">
-              <div>
-                <div className="text-sm font-bold tracking-tight text-white drop-shadow md:text-base">
-                  {item.Name}
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-300/80">
-                  {item.CollectionType === 'movies'
-                    ? '电影库'
-                    : item.CollectionType === 'tvshows'
-                      ? '剧集库'
-                      : '媒体库'}
-                </div>
-              </div>
-            </div>
-          </>
-        )}
+        <SmartImage
+          srcs={imgSrcs}
+          alt={item.Name}
+          loading="lazy"
+          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+          fallback={libraryFallback}
+        />
       </button>
     );
   }
@@ -137,20 +148,18 @@ export function MediaCard({
           effectiveVariant === 'landscape' ? 'aspect-video' : 'aspect-[2/3]'
         }`}
       >
-        {imgSrc && !imgFailed ? (
-          <img
-            src={imgSrc}
-            alt={item.Name}
-            loading="lazy"
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-            onError={() => setImgFailed(true)}
-          />
-        ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-800/80 to-slate-950 p-3 text-center text-slate-500">
-            <Film className="h-8 w-8 opacity-60" />
-            <span className="line-clamp-2 text-xs font-medium text-slate-400">{item.Name}</span>
-          </div>
-        )}
+        <SmartImage
+          srcs={imgSrcs}
+          alt={item.Name}
+          loading="lazy"
+          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+          fallback={
+            <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-800/80 to-slate-950 p-3 text-center text-slate-500">
+              <Film className="h-8 w-8 opacity-60" />
+              <span className="line-clamp-2 text-xs font-medium text-slate-400">{item.Name}</span>
+            </div>
+          }
+        />
 
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-80 transition group-hover:opacity-100" />
 
