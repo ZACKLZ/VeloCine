@@ -81,12 +81,9 @@ export function TopNav({
                 alt="VeloCine"
                 className="h-9 w-9 shrink-0 drop-shadow-[0_2px_10px_rgba(56,189,248,0.2)]"
               />
-              <div className="hidden sm:block">
-                <div className="text-base font-bold leading-tight tracking-tight text-white">
-                  VeloCine
-                </div>
-                <div className="text-[11px] leading-tight text-slate-400">车机影视</div>
-              </div>
+              <span className="hidden sm:inline text-lg font-bold tracking-tight text-white">
+                VeloCine
+              </span>
             </button>
           )}
         </div>
