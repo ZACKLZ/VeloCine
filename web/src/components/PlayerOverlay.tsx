@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Hls from 'hls.js';
 import {
   Activity,
@@ -10,23 +10,39 @@ import {
   Layers,
   ListVideo,
   Maximize,
+  MessageSquareText,
   Minimize,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
+  Search,
+  Settings,
   SlidersHorizontal,
   Volume2,
   X,
 } from 'lucide-react';
+import { DanmuOverlay } from './DanmuOverlay';
 import { api, formatSeconds } from '../lib/api';
 import {
   formatMediaSourceMeta,
   pickDefaultMediaSource,
+  pickPreferredAudio,
+  pickPreferredSubtitle,
+  saveDanmuDisplaySettings,
   setPreferredSourceType,
 } from '../lib/mediaSource';
 import { findActiveCues, parseVtt, type VttCue } from '../lib/vtt';
-import type { EmbyItem, EmbyStream, MediaSource, PlayerMode } from '../types';
+import type {
+  DanmuAnime,
+  DanmuComment,
+  DanmuDisplaySettings,
+  EmbyItem,
+  MediaSource,
+  PlayerMode,
+  ServerDefaults,
+  UserPreferences,
+} from '../types';
 
 interface PlayerOverlayProps {
   item: EmbyItem;
@@ -34,8 +50,13 @@ interface PlayerOverlayProps {
   initialMediaSourceId?: string;
   startTicks?: number;
   episodes?: EmbyItem[];
+  preferences: UserPreferences;
+  serverDefaults: ServerDefaults;
+  danmuDisplay: DanmuDisplaySettings;
+  onDanmuDisplayChange: (next: DanmuDisplaySettings) => void;
   onSelectEpisode?: (ep: EmbyItem) => void;
   onOpenProbe: () => void;
+  onOpenSettings: () => void;
   onClose: () => void;
 }
 
@@ -67,7 +88,7 @@ const MODE_META: Record<PlayerMode, { label: string; short: string; color: strin
   },
 };
 
-type DrawerKind = 'none' | 'mode' | 'version' | 'subtitles' | 'audio' | 'episodes';
+type DrawerKind = 'none' | 'mode' | 'version' | 'danmu' | 'subtitles' | 'audio' | 'episodes';
 
 function describeMediaError(err: MediaError | null): string {
   if (!err) return '未知媒体错误';
@@ -81,24 +102,19 @@ function describeMediaError(err: MediaError | null): string {
   return err.message ? `${label}: ${err.message}` : label;
 }
 
-function pickBestTextSubtitle(subs: EmbyStream[]): number | null {
-  const textSubs = subs.filter((s) => !s.isGraphical);
-  if (textSubs.length === 0) return null;
-  const zh = textSubs.find((s) =>
-    /^(chi|zho|zh|chs|cht|cmn)/i.test(s.language || '') ||
-    /中|简|繁|chi|chs|cht/i.test(s.displayTitle || s.title || '')
-  );
-  return (zh || textSubs.find((s) => s.isDefault) || textSubs[0]).index;
-}
-
 export function PlayerOverlay({
   item,
   initialMode,
   initialMediaSourceId,
   startTicks = 0,
   episodes = [],
+  preferences,
+  serverDefaults,
+  danmuDisplay,
+  onDanmuDisplayChange,
   onSelectEpisode,
   onOpenProbe,
+  onOpenSettings,
   onClose,
 }: PlayerOverlayProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -144,6 +160,28 @@ export function PlayerOverlay({
   const [diagTick, setDiagTick] = useState(0);
   const [nextCountdown, setNextCountdown] = useState<number | null>(null);
 
+  // Danmu states
+  const [danmuEnabled, setDanmuEnabled] = useState<boolean>(preferences.danmuEnabledByDefault);
+  const [danmuComments, setDanmuComments] = useState<DanmuComment[]>([]);
+  const [danmuLoading, setDanmuLoading] = useState(false);
+  const [danmuError, setDanmuError] = useState<string | null>(null);
+  const [danmuMatchInfo, setDanmuMatchInfo] = useState<{
+    animeTitle: string;
+    episodeTitle: string;
+    episodeId: number;
+  } | null>(null);
+  const [danmuAnimes, setDanmuAnimes] = useState<DanmuAnime[]>([]);
+  const [selectedDanmuAnimeId, setSelectedDanmuAnimeId] = useState<number>(0);
+  const [danmuKeyword, setDanmuKeyword] = useState('');
+  const [danmuOffsetSec, setDanmuOffsetSec] = useState(0);
+
+  const danmuSourceAvailable =
+    preferences.danmuSourceMode === 'custom'
+      ? Boolean(preferences.customDanmuApiUrl)
+      : preferences.danmuSourceMode === 'server'
+        ? serverDefaults.danmuConfigured
+        : false;
+
   const nextEpisode = useMemo(() => {
     if (episodes.length === 0) return null;
     const idx = episodes.findIndex((e) => e.Id === item.Id);
@@ -186,12 +224,28 @@ export function PlayerOverlay({
       .then((res) => {
         if (!active) return;
         setMediaSources(res.mediaSources);
-        const first = pickDefaultMediaSource(res.mediaSources, initialMediaSourceId);
+        const first = pickDefaultMediaSource(
+          res.mediaSources,
+          initialMediaSourceId,
+          preferences.preferredSourceType
+        );
         setSource(first);
         setPlaySessionId(res.playSessionId);
         if (first) {
-          setSelectedAudioIdx(first.defaultAudioStreamIndex ?? first.audioStreams[0]?.index);
-          setSelectedSubIdx(pickBestTextSubtitle(first.subtitleStreams));
+          setSelectedAudioIdx(
+            pickPreferredAudio(
+              first.audioStreams,
+              first.defaultAudioStreamIndex,
+              preferences.defaultAudioLang
+            )
+          );
+          setSelectedSubIdx(
+            pickPreferredSubtitle(
+              first.subtitleStreams,
+              preferences.defaultSubtitleLang,
+              first.defaultSubtitleStreamIndex
+            )
+          );
           if (first.runTimeTicks) {
             setDuration(first.runTimeTicks / 10_000_000);
           }
@@ -209,6 +263,77 @@ export function PlayerOverlay({
       active = false;
     };
   }, [item.Id, initialMode, initialMediaSourceId, startTicks]);
+
+  // Auto-match & load Danmu for current item
+  useEffect(() => {
+    setDanmuComments([]);
+    setDanmuMatchInfo(null);
+    setDanmuAnimes([]);
+    setSelectedDanmuAnimeId(0);
+    setDanmuError(null);
+    setDanmuOffsetSec(0);
+    setDanmuKeyword(item.SeriesName || item.Name || '');
+
+    if (
+      !danmuEnabled ||
+      preferences.danmuSourceMode === 'off' ||
+      !danmuSourceAvailable
+    ) {
+      return;
+    }
+
+    let active = true;
+    setDanmuLoading(true);
+    api
+      .autoMatchDanmu({
+        title: item.Name,
+        seriesName: item.SeriesName,
+        season: item.ParentIndexNumber,
+        episode: item.IndexNumber,
+        year: item.ProductionYear,
+      })
+      .then(async (res) => {
+        if (!active) return;
+        if (res.configured === false) {
+          setDanmuError(res.reason || '弹幕源未配置');
+          return;
+        }
+        setDanmuAnimes(res.animes || []);
+        if (res.matched) {
+          setSelectedDanmuAnimeId(res.matched.animeId);
+          setDanmuMatchInfo({
+            animeTitle: res.matched.animeTitle,
+            episodeTitle: res.matched.episodeTitle,
+            episodeId: res.matched.episodeId,
+          });
+          const data = await api.getDanmuComments(res.matched.episodeId);
+          if (active) setDanmuComments(data.comments || []);
+        } else if (res.animes?.length > 0) {
+          setSelectedDanmuAnimeId(res.animes[0].animeId);
+        }
+      })
+      .catch((err) => {
+        if (active) setDanmuError(err instanceof Error ? err.message : '弹幕加载失败');
+      })
+      .finally(() => {
+        if (active) setDanmuLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    item.Id,
+    item.Name,
+    item.SeriesName,
+    item.ParentIndexNumber,
+    item.IndexNumber,
+    item.ProductionYear,
+    preferences.danmuSourceMode,
+    preferences.customDanmuApiUrl,
+    danmuSourceAvailable,
+    danmuEnabled,
+  ]);
 
   // Attach media stream whenever source / mode / audio / burnSub changes
   useEffect(() => {
@@ -465,11 +590,70 @@ export function PlayerOverlay({
       seekOnReadyRef.current = v.currentTime;
     }
     setSource(nextSrc);
-    setSelectedAudioIdx(nextSrc.defaultAudioStreamIndex ?? nextSrc.audioStreams[0]?.index);
-    setSelectedSubIdx(pickBestTextSubtitle(nextSrc.subtitleStreams));
+    setSelectedAudioIdx(
+      pickPreferredAudio(
+        nextSrc.audioStreams,
+        nextSrc.defaultAudioStreamIndex,
+        preferences.defaultAudioLang
+      )
+    );
+    setSelectedSubIdx(
+      pickPreferredSubtitle(
+        nextSrc.subtitleStreams,
+        preferences.defaultSubtitleLang,
+        nextSrc.defaultSubtitleStreamIndex
+      )
+    );
     setBurnSubIdx(null);
     setPreferredSourceType(nextSrc.isStrm ? 'strm' : 'local');
     setDrawer('none');
+  };
+
+  const handleLoadDanmuEpisode = async (
+    animeTitle: string,
+    animeId: number,
+    episodeId: number,
+    episodeTitle: string
+  ) => {
+    setDanmuLoading(true);
+    setDanmuError(null);
+    setDanmuEnabled(true);
+    setSelectedDanmuAnimeId(animeId);
+    setDanmuMatchInfo({ animeTitle, episodeTitle, episodeId });
+    try {
+      const data = await api.getDanmuComments(episodeId);
+      setDanmuComments(data.comments || []);
+    } catch (err) {
+      setDanmuError(err instanceof Error ? err.message : '弹幕拉取失败');
+    } finally {
+      setDanmuLoading(false);
+    }
+  };
+
+  const handleSearchDanmu = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!danmuKeyword.trim()) return;
+    setDanmuLoading(true);
+    setDanmuError(null);
+    try {
+      const res = await api.searchDanmu(danmuKeyword.trim());
+      setDanmuAnimes(res.animes || []);
+      if (res.animes?.length > 0) {
+        setSelectedDanmuAnimeId(res.animes[0].animeId);
+      } else {
+        setSelectedDanmuAnimeId(0);
+      }
+    } catch (err) {
+      setDanmuError(err instanceof Error ? err.message : '弹幕搜索失败');
+    } finally {
+      setDanmuLoading(false);
+    }
+  };
+
+  const updateDanmuDisplay = (patch: Partial<DanmuDisplaySettings>) => {
+    const next = { ...danmuDisplay, ...patch };
+    saveDanmuDisplaySettings(next);
+    onDanmuDisplayChange(next);
   };
 
   const toggleFullscreen = () => {
@@ -592,6 +776,16 @@ export function PlayerOverlay({
           }
         }}
         className="h-full w-full bg-black object-contain"
+      />
+
+      {/* Canvas Danmu Overlay */}
+      <DanmuOverlay
+        videoRef={videoRef}
+        comments={danmuComments}
+        enabled={danmuEnabled && preferences.danmuSourceMode !== 'off'}
+        playing={playing}
+        offsetSec={danmuOffsetSec}
+        style={danmuDisplay}
       />
 
       {/* Custom Car-Screen Subtitle Overlay */}
@@ -922,6 +1116,26 @@ export function PlayerOverlay({
 
             <button
               type="button"
+              onClick={() => setDrawer(drawer === 'danmu' ? 'none' : 'danmu')}
+              className={`inline-flex h-11 items-center gap-2 rounded-xl px-3.5 text-xs font-medium transition ${
+                danmuEnabled && danmuComments.length > 0
+                  ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/35'
+                  : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
+            >
+              <MessageSquareText className="h-4 w-4 text-emerald-400" />
+              <span>弹幕</span>
+              {danmuLoading ? (
+                <span className="text-[10px] text-sky-300">匹配中</span>
+              ) : danmuComments.length > 0 ? (
+                <span className="rounded bg-black/30 px-1.5 py-0.5 text-[10px]">
+                  {danmuEnabled ? danmuComments.length : '关'}
+                </span>
+              ) : null}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setDrawer(drawer === 'subtitles' ? 'none' : 'subtitles')}
               className="inline-flex h-11 items-center gap-2 rounded-xl bg-white/10 px-3.5 text-xs font-medium text-white hover:bg-white/20"
             >
@@ -978,11 +1192,13 @@ export function PlayerOverlay({
                 ? '切换播放模式'
                 : drawer === 'version'
                   ? '切换片源版本'
-                  : drawer === 'subtitles'
-                    ? '字幕与样式设置'
-                    : drawer === 'audio'
-                      ? '选择音轨'
-                      : '选集列表'}
+                  : drawer === 'danmu'
+                    ? '弹幕匹配与样式'
+                    : drawer === 'subtitles'
+                      ? '字幕与样式设置'
+                      : drawer === 'audio'
+                        ? '选择音轨'
+                        : '选集列表'}
             </span>
             <button
               type="button"
@@ -1048,6 +1264,216 @@ export function PlayerOverlay({
                   </button>
                 );
               })}
+            </div>
+          )}
+
+          {drawer === 'danmu' && (
+            <div className="space-y-4">
+              {!danmuSourceAvailable || preferences.danmuSourceMode === 'off' ? (
+                <div className="space-y-3 rounded-xl border border-white/10 bg-white/5 p-3.5 text-xs text-slate-300">
+                  <div>
+                    {preferences.danmuSourceMode === 'off'
+                      ? '当前账号已在设置中关闭弹幕功能。'
+                      : '尚未配置可用弹幕 API，可在设置中选择服务器默认或填写个人弹幕源。'}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawer('none');
+                      onOpenSettings();
+                    }}
+                    className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-sky-500 text-xs font-bold text-slate-950 hover:bg-sky-400"
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                    前往设置弹幕源
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* Danmu On/Off Toggle */}
+                  <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-xs">
+                    <div>
+                      <div className="font-semibold text-white">
+                        {danmuEnabled ? '弹幕已开启' : '弹幕已关闭'}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-400">
+                        {danmuMatchInfo
+                          ? `${danmuMatchInfo.episodeTitle} (${danmuComments.length} 条)`
+                          : danmuLoading
+                            ? '正在自动搜索匹配...'
+                            : '未自动匹配到，可下方手动搜索'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDanmuEnabled((v) => !v)}
+                      className={`h-8 rounded-lg px-3 text-xs font-semibold ${
+                        danmuEnabled
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'bg-white/10 text-slate-300'
+                      }`}
+                    >
+                      {danmuEnabled ? '关闭' : '开启'}
+                    </button>
+                  </div>
+
+                  {danmuError && (
+                    <div className="rounded-xl border border-rose-500/30 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                      {danmuError}
+                    </div>
+                  )}
+
+                  {/* Manual Danmu Search */}
+                  <form onSubmit={handleSearchDanmu} className="flex gap-1.5">
+                    <div className="relative flex-1">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={danmuKeyword}
+                        onChange={(e) => setDanmuKeyword(e.target.value)}
+                        placeholder="搜索剧名匹配弹幕..."
+                        className="h-9 w-full rounded-lg border border-white/15 bg-black/40 pl-8 pr-2.5 text-xs text-white outline-none focus:border-sky-400"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={danmuLoading}
+                      className="h-9 rounded-lg bg-sky-500 px-3 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+                    >
+                      搜索
+                    </button>
+                  </form>
+
+                  {/* Anime & Episode Picker */}
+                  {danmuAnimes.length > 0 && (
+                    <div className="space-y-2">
+                      <select
+                        value={selectedDanmuAnimeId}
+                        onChange={(e) => setSelectedDanmuAnimeId(Number(e.target.value))}
+                        className="h-9 w-full rounded-lg border border-white/15 bg-black/50 px-2.5 text-xs text-slate-200 outline-none focus:border-sky-400"
+                      >
+                        {danmuAnimes.map((a) => (
+                          <option key={a.animeId} value={a.animeId}>
+                            {a.animeTitle} ({a.episodes.length}集)
+                          </option>
+                        ))}
+                      </select>
+
+                      <div className="max-h-32 space-y-1 overflow-y-auto pr-1">
+                        {(
+                          danmuAnimes.find((a) => a.animeId === selectedDanmuAnimeId) ||
+                          danmuAnimes[0]
+                        )?.episodes.map((ep) => {
+                          const currentAnime =
+                            danmuAnimes.find((a) => a.animeId === selectedDanmuAnimeId) ||
+                            danmuAnimes[0];
+                          const isCur = danmuMatchInfo?.episodeId === ep.episodeId;
+                          return (
+                            <button
+                              key={ep.episodeId}
+                              type="button"
+                              onClick={() =>
+                                handleLoadDanmuEpisode(
+                                  currentAnime.animeTitle,
+                                  currentAnime.animeId,
+                                  ep.episodeId,
+                                  ep.episodeTitle
+                                )
+                              }
+                              className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] ${
+                                isCur
+                                  ? 'bg-sky-500/25 font-semibold text-sky-200'
+                                  : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                              }`}
+                            >
+                              <span className="line-clamp-1">{ep.episodeTitle}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Quick Style Controls */}
+                  <div className="space-y-3 border-t border-white/10 pt-3">
+                    <div>
+                      <div className="mb-1 text-[11px] text-slate-400">显示区域</div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {([
+                          { v: 0.25, l: '顶部25%' },
+                          { v: 0.5, l: '半屏' },
+                          { v: 1, l: '全屏' },
+                        ] as const).map((opt) => (
+                          <button
+                            key={opt.v}
+                            type="button"
+                            onClick={() => updateDanmuDisplay({ area: opt.v })}
+                            className={`h-8 rounded-lg text-xs ${
+                              danmuDisplay.area === opt.v
+                                ? 'bg-sky-500 font-bold text-slate-950'
+                                : 'bg-white/10 text-slate-300'
+                            }`}
+                          >
+                            {opt.l}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="mb-1 text-[11px] text-slate-400">透明度与密度</div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {([0.5, 0.75, 0.9, 1] as const).map((op) => (
+                          <button
+                            key={op}
+                            type="button"
+                            onClick={() => updateDanmuDisplay({ opacity: op })}
+                            className={`h-8 rounded-lg text-[11px] ${
+                              danmuDisplay.opacity === op
+                                ? 'bg-sky-500 font-bold text-slate-950'
+                                : 'bg-white/10 text-slate-300'
+                            }`}
+                          >
+                            {Math.round(op * 100)}%
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
+                        <span>弹幕时间偏移</span>
+                        <span className="font-mono text-sky-300">
+                          {danmuOffsetSec > 0 ? `+${danmuOffsetSec.toFixed(1)}s` : `${danmuOffsetSec.toFixed(1)}s`}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setDanmuOffsetSec((s) => Math.max(-30, Number((s - 0.5).toFixed(1))))}
+                          className="h-8 rounded-lg bg-white/10 text-xs text-white hover:bg-white/20"
+                        >
+                          -0.5s
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDanmuOffsetSec(0)}
+                          className="h-8 rounded-lg bg-white/10 text-xs text-slate-300 hover:bg-white/20"
+                        >
+                          归零
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDanmuOffsetSec((s) => Math.min(30, Number((s + 0.5).toFixed(1))))}
+                          className="h-8 rounded-lg bg-white/10 text-xs text-white hover:bg-white/20"
+                        >
+                          +0.5s
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           )}
 

@@ -1,9 +1,14 @@
 import type {
   AuthUser,
+  DanmuAnime,
+  DanmuComment,
+  DanmuMatchResult,
   EmbyItem,
   LibraryLatestSection,
   MediaSource,
+  ServerDefaults,
   ServerDiagProbeResult,
+  UserPreferences,
 } from '../types';
 
 export class ApiError extends Error {
@@ -160,5 +165,46 @@ export const api = {
   diagProbe: (itemId?: string) =>
     apiFetch<ServerDiagProbeResult>(
       `/api/diag/probe${itemId ? `?itemId=${encodeURIComponent(itemId)}` : ''}`
+    ),
+
+  getPreferences: () =>
+    apiFetch<{ preferences: UserPreferences; serverDefaults: ServerDefaults }>('/api/preferences'),
+
+  updatePreferences: (patch: Partial<UserPreferences>) =>
+    apiFetch<{ preferences: UserPreferences; serverDefaults: ServerDefaults }>('/api/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+
+  testDanmu: (payload: { mode: 'server' | 'custom'; url?: string; token?: string }) =>
+    apiFetch<{ ok: boolean; status?: number; latencyMs?: number; error?: string }>(
+      '/api/danmu/test',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  searchDanmu: (keyword: string) =>
+    apiFetch<{ animes: DanmuAnime[] }>(`/api/danmu/search?keyword=${encodeURIComponent(keyword)}`),
+
+  autoMatchDanmu: (params: {
+    title: string;
+    seriesName?: string;
+    season?: number;
+    episode?: number;
+    year?: number;
+  }) => {
+    const qs = new URLSearchParams({ title: params.title });
+    if (params.seriesName) qs.set('seriesName', params.seriesName);
+    if (params.season !== undefined) qs.set('season', String(params.season));
+    if (params.episode !== undefined) qs.set('episode', String(params.episode));
+    if (params.year !== undefined) qs.set('year', String(params.year));
+    return apiFetch<DanmuMatchResult>(`/api/danmu/auto?${qs}`);
+  },
+
+  getDanmuComments: (episodeId: number | string) =>
+    apiFetch<{ episodeId: string; count: number; cached: boolean; comments: DanmuComment[] }>(
+      `/api/danmu/comments/${encodeURIComponent(String(episodeId))}`
     ),
 };

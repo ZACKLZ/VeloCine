@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Activity, ArrowLeft, LogOut, Search, X } from 'lucide-react';
+import { Activity, ArrowLeft, LogOut, Search, Settings, X } from 'lucide-react';
 import type { AuthUser, ClientProbeResult } from '../types';
 
 interface TopNavProps {
@@ -10,6 +10,7 @@ interface TopNavProps {
   onGoHome: () => void;
   onSearch: (query: string) => void;
   onOpenProbe: () => void;
+  onOpenSettings: () => void;
   onLogout: () => void;
 }
 
@@ -21,6 +22,7 @@ export function TopNav({
   onGoHome,
   onSearch,
   onOpenProbe,
+  onOpenSettings,
   onLogout,
 }: TopNavProps) {
   const [query, setQuery] = useState('');
@@ -115,10 +117,20 @@ export function TopNav({
             className="vc-btn-glass inline-flex h-11 items-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/15 px-3.5 text-sm font-medium text-sky-200 hover:bg-sky-500/25"
           >
             <Activity className="h-4 w-4 text-sky-400" />
-            <span>车机自检</span>
+            <span className="hidden sm:inline">车机自检</span>
             <span className="hidden lg:inline-flex rounded-md bg-black/30 px-2 py-0.5 text-xs text-sky-300">
               {probeBadge}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title="播放与弹幕设置"
+            className="vc-btn-glass inline-flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-medium text-slate-200 hover:bg-white/15"
+          >
+            <Settings className="h-4 w-4 text-slate-300" />
+            <span className="hidden md:inline">设置</span>
           </button>
 
           <div className="hidden sm:flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-slate-200">

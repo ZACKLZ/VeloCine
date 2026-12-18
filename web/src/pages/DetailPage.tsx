@@ -23,11 +23,13 @@ import type {
   EmbyItem,
   MediaSource,
   PlayerMode,
+  UserPreferences,
 } from '../types';
 
 interface DetailPageProps {
   itemId: string;
   probe: ClientProbeResult | null;
+  preferences: UserPreferences;
   onPlay: (params: {
     item: EmbyItem;
     mode: PlayerMode;
@@ -37,7 +39,7 @@ interface DetailPageProps {
   }) => void;
 }
 
-export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
+export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPageProps) {
   const [item, setItem] = useState<EmbyItem | null>(null);
   const [seasons, setSeasons] = useState<EmbyItem[]>([]);
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
@@ -57,9 +59,15 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
   } | null>(null);
 
   const mediaSource = useMemo(
-    () => pickDefaultMediaSource(mediaSources, selectedSourceId),
-    [mediaSources, selectedSourceId]
+    () => pickDefaultMediaSource(mediaSources, selectedSourceId, preferences.preferredSourceType),
+    [mediaSources, selectedSourceId, preferences.preferredSourceType]
   );
+
+  useEffect(() => {
+    if (mediaSources.length === 0) return;
+    const def = pickDefaultMediaSource(mediaSources, undefined, preferences.preferredSourceType);
+    if (def) setSelectedSourceId(def.id);
+  }, [preferences.preferredSourceType]);
 
   useEffect(() => {
     let active = true;
@@ -89,7 +97,11 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
           const pb = await api.getPlaybackInfo(detail.Id);
           if (!active) return;
           setMediaSources(pb.mediaSources);
-          const def = pickDefaultMediaSource(pb.mediaSources);
+          const def = pickDefaultMediaSource(
+            pb.mediaSources,
+            undefined,
+            preferences.preferredSourceType
+          );
           setSelectedSourceId(def?.id || '');
         }
       })
@@ -127,7 +139,11 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
       .then((pb) => {
         if (!active) return;
         setMediaSources(pb.mediaSources);
-        const def = pickDefaultMediaSource(pb.mediaSources);
+        const def = pickDefaultMediaSource(
+          pb.mediaSources,
+          undefined,
+          preferences.preferredSourceType
+        );
         setSelectedSourceId(def?.id || '');
       })
       .catch(() => {});
@@ -162,7 +178,11 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
     if (!src || (activeEpisode && target.Id !== activeEpisode.Id && item?.Type === 'Series')) {
       try {
         const pb = await api.getPlaybackInfo(target.Id);
-        src = pickDefaultMediaSource(pb.mediaSources, forcedSourceId);
+        src = pickDefaultMediaSource(
+          pb.mediaSources,
+          forcedSourceId,
+          preferences.preferredSourceType
+        );
       } catch {
         // ignore and proceed
       }

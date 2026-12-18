@@ -22,6 +22,19 @@ import { encodeStrmUrl, proxyLocalFileStream, resolveDirectStream } from './dire
 import { buildEmbyHlsMasterUrl, decodeProxyTarget, serveEmbyHlsResource, type HlsMode } from './hlsProxy.js';
 import { createSession, deleteSession, getSession, type UserSession } from './session.js';
 import { getSubtitleVtt } from './subtitles.js';
+import {
+  autoMatchDanmu,
+  fetchDanmuComments,
+  resolveEffectiveDanmuTarget,
+  searchDanmuEpisodes,
+  testDanmuConnection,
+} from './danmu.js';
+import {
+  getServerDefaults,
+  getUserPreferences,
+  updateUserPreferences,
+  type UserPreferences,
+} from './userPrefs.js';
 
 function requireSession(req: FastifyRequest, reply: FastifyReply): UserSession | null {
   const sid = req.cookies?.[config.cookieName];
@@ -527,4 +540,151 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       directStream: directCheck,
     };
   });
+
+  app.get('/api/preferences', async (req, reply) => {
+    const session = requireSession(req, reply);
+    if (!session) return;
+
+    return {
+      preferences: getUserPreferences(session.embyUserId),
+      serverDefaults: getServerDefaults(),
+    };
+  });
+
+  app.put<{ Body: Partial<UserPreferences> }>('/api/preferences', async (req, reply) => {
+    const session = requireSession(req, reply);
+    if (!session) return;
+
+    const updated = updateUserPreferences(session.embyUserId, req.body || {});
+    return {
+      preferences: updated,
+      serverDefaults: getServerDefaults(),
+    };
+  });
+
+  app.post<{ Body: { mode?: 'server' | 'custom'; url?: string; token?: string } }>(
+    '/api/danmu/test',
+    async (req, reply) => {
+      const session = requireSession(req, reply);
+      if (!session) return;
+
+      const mode = req.body?.mode || 'server';
+      if (mode === 'custom') {
+        const result = await testDanmuConnection(req.body?.url || '', req.body?.token || '');
+        return result;
+      }
+
+      if (!config.danmuApiUrl) {
+        return {
+          ok: false,
+          error: '服务器未配置默认弹幕源 (DANMU_API_URL)',
+        };
+      }
+      return testDanmuConnection(config.danmuApiUrl, config.danmuApiToken);
+    }
+  );
+
+  app.get<{ Querystring: { keyword?: string } }>('/api/danmu/search', async (req, reply) => {
+    const session = requireSession(req, reply);
+    if (!session) return;
+
+    const prefs = getUserPreferences(session.embyUserId);
+    const target = resolveEffectiveDanmuTarget(prefs);
+    if (!target.configured || !target.baseUrl) {
+      return reply.code(400).send({ error: target.reason || '弹幕源未配置' });
+    }
+
+    const keyword = (req.query.keyword || '').trim();
+    if (!keyword) {
+      return { animes: [] };
+    }
+
+    try {
+      const animes = await searchDanmuEpisodes(
+        { baseUrl: target.baseUrl, token: target.token },
+        keyword
+      );
+      return { animes };
+    } catch (err) {
+      return reply.code(502).send({
+        error: err instanceof Error ? err.message : '弹幕搜索失败',
+      });
+    }
+  });
+
+  app.get<{
+    Querystring: {
+      title?: string;
+      seriesName?: string;
+      season?: string;
+      episode?: string;
+      year?: string;
+    };
+  }>('/api/danmu/auto', async (req, reply) => {
+    const session = requireSession(req, reply);
+    if (!session) return;
+
+    const prefs = getUserPreferences(session.embyUserId);
+    const target = resolveEffectiveDanmuTarget(prefs);
+    if (!target.configured || !target.baseUrl) {
+      return {
+        configured: false,
+        reason: target.reason || '弹幕源未配置',
+        matched: null,
+        animes: [],
+      };
+    }
+
+    const title = (req.query.title || '').trim();
+    if (!title && !req.query.seriesName) {
+      return { configured: true, matched: null, animes: [] };
+    }
+
+    try {
+      const result = await autoMatchDanmu(
+        { baseUrl: target.baseUrl, token: target.token },
+        {
+          title,
+          seriesName: req.query.seriesName?.trim() || undefined,
+          season: req.query.season ? Number(req.query.season) : undefined,
+          episode: req.query.episode ? Number(req.query.episode) : undefined,
+          year: req.query.year ? Number(req.query.year) : undefined,
+        }
+      );
+      return {
+        configured: true,
+        ...result,
+      };
+    } catch (err) {
+      return reply.code(502).send({
+        error: err instanceof Error ? err.message : '弹幕自动匹配失败',
+      });
+    }
+  });
+
+  app.get<{ Params: { episodeId: string } }>(
+    '/api/danmu/comments/:episodeId',
+    async (req, reply) => {
+      const session = requireSession(req, reply);
+      if (!session) return;
+
+      const prefs = getUserPreferences(session.embyUserId);
+      const target = resolveEffectiveDanmuTarget(prefs);
+      if (!target.configured || !target.baseUrl) {
+        return reply.code(400).send({ error: target.reason || '弹幕源未配置' });
+      }
+
+      try {
+        const result = await fetchDanmuComments(
+          { baseUrl: target.baseUrl, token: target.token },
+          req.params.episodeId
+        );
+        return result;
+      } catch (err) {
+        return reply.code(502).send({
+          error: err instanceof Error ? err.message : '弹幕拉取失败',
+        });
+      }
+    }
+  );
 }

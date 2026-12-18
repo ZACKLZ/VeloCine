@@ -173,3 +173,62 @@ export interface ServerDiagProbeResult {
     error?: string;
   } | null;
 }
+
+export type PreferredSourceType = 'strm' | 'local';
+export type SubtitleLangPref = 'zh' | 'zh_en' | 'en' | 'ja' | 'default' | 'off';
+export type AudioLangPref = 'default' | 'zh' | 'en' | 'ja' | 'ko';
+export type DanmuSourceMode = 'server' | 'custom' | 'off';
+
+export interface UserPreferences {
+  preferredSourceType: PreferredSourceType;
+  defaultSubtitleLang: SubtitleLangPref;
+  defaultAudioLang: AudioLangPref;
+  danmuSourceMode: DanmuSourceMode;
+  customDanmuApiUrl: string;
+  customDanmuApiToken: string;
+  danmuEnabledByDefault: boolean;
+}
+
+export interface ServerDefaults {
+  danmuConfigured: boolean;
+}
+
+export interface DanmuDisplaySettings {
+  opacity: 0.5 | 0.75 | 0.9 | 1;
+  fontSize: 'sm' | 'md' | 'lg';
+  area: 0.25 | 0.5 | 1;
+  speed: 'slow' | 'normal' | 'fast';
+  density: 'low' | 'normal' | 'full';
+}
+
+export interface DanmuEpisode {
+  episodeId: number;
+  episodeTitle: string;
+}
+
+export interface DanmuAnime {
+  animeId: number;
+  animeTitle: string;
+  type: string;
+  episodes: DanmuEpisode[];
+}
+
+export interface DanmuComment {
+  cid: number;
+  time: number;
+  mode: 1 | 4 | 5;
+  color: string;
+  text: string;
+}
+
+export interface DanmuMatchResult {
+  configured?: boolean;
+  reason?: string;
+  matched: {
+    animeId: number;
+    animeTitle: string;
+    episodeId: number;
+    episodeTitle: string;
+  } | null;
+  animes: DanmuAnime[];
+}

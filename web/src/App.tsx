@@ -1,14 +1,28 @@
 import { useEffect, useState } from 'react';
 import { PlayerOverlay } from './components/PlayerOverlay';
 import { ProbeModal } from './components/ProbeModal';
+import { SettingsModal } from './components/SettingsModal';
 import { TopNav } from './components/TopNav';
 import { api } from './lib/api';
+import {
+  DEFAULT_USER_PREFERENCES,
+  loadDanmuDisplaySettings,
+  setPreferredSourceType,
+} from './lib/mediaSource';
 import { loadSavedProbeResult, runClientCapabilityProbe } from './lib/probe';
 import { DetailPage } from './pages/DetailPage';
 import { HomePage } from './pages/HomePage';
 import { LibraryPage } from './pages/LibraryPage';
 import { LoginPage } from './pages/LoginPage';
-import type { AuthUser, ClientProbeResult, EmbyItem, PlayerMode } from './types';
+import type {
+  AuthUser,
+  ClientProbeResult,
+  DanmuDisplaySettings,
+  EmbyItem,
+  PlayerMode,
+  ServerDefaults,
+  UserPreferences,
+} from './types';
 
 type ViewState =
   | { page: 'home' }
@@ -23,6 +37,12 @@ export function App() {
   const [history, setHistory] = useState<ViewState[]>([]);
   const [probe, setProbe] = useState<ClientProbeResult | null>(() => loadSavedProbeResult());
   const [probeOpen, setProbeOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
+  const [serverDefaults, setServerDefaults] = useState<ServerDefaults>({ danmuConfigured: false });
+  const [danmuDisplay, setDanmuDisplay] = useState<DanmuDisplaySettings>(() =>
+    loadDanmuDisplaySettings()
+  );
 
   const [playerState, setPlayerState] = useState<{
     item: EmbyItem;
@@ -48,6 +68,23 @@ export function App() {
         .catch(() => {});
     }
   }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    api
+      .getPreferences()
+      .then((res) => {
+        if (!active) return;
+        setPreferences(res.preferences);
+        setServerDefaults(res.serverDefaults);
+        setPreferredSourceType(res.preferences.preferredSourceType);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   const navigate = (next: ViewState) => {
     setHistory((h) => [...h, view]);
@@ -104,6 +141,7 @@ export function App() {
             }}
             onSearch={(query) => navigate({ page: 'search', query })}
             onOpenProbe={() => setProbeOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
             onLogout={async () => {
               await api.logout().catch(() => {});
               setUser(null);
@@ -142,6 +180,7 @@ export function App() {
               <DetailPage
                 itemId={view.itemId}
                 probe={probe}
+                preferences={preferences}
                 onPlay={(params) => setPlayerState(params)}
               />
             )}
@@ -154,6 +193,10 @@ export function App() {
               initialMediaSourceId={playerState.mediaSourceId}
               startTicks={playerState.startTicks}
               episodes={playerState.episodes}
+              preferences={preferences}
+              serverDefaults={serverDefaults}
+              danmuDisplay={danmuDisplay}
+              onDanmuDisplayChange={setDanmuDisplay}
               onSelectEpisode={(ep) =>
                 setPlayerState((prev) =>
                   prev
@@ -167,6 +210,7 @@ export function App() {
                 )
               }
               onOpenProbe={() => setProbeOpen(true)}
+              onOpenSettings={() => setSettingsOpen(true)}
               onClose={() => setPlayerState(null)}
             />
           )}
@@ -174,13 +218,28 @@ export function App() {
       )}
 
       {user && (
-        <ProbeModal
-          open={probeOpen}
-          probe={probe}
-          sampleItemId={playerState?.item.Id || (view.page === 'detail' ? view.itemId : undefined)}
-          onProbeUpdated={setProbe}
-          onClose={() => setProbeOpen(false)}
-        />
+        <>
+          <ProbeModal
+            open={probeOpen}
+            probe={probe}
+            sampleItemId={playerState?.item.Id || (view.page === 'detail' ? view.itemId : undefined)}
+            onProbeUpdated={setProbe}
+            onClose={() => setProbeOpen(false)}
+          />
+          <SettingsModal
+            open={settingsOpen}
+            username={user.name}
+            preferences={preferences}
+            serverDefaults={serverDefaults}
+            danmuDisplay={danmuDisplay}
+            onSaved={(nextPrefs, nextServerDefaults, nextDisplay) => {
+              setPreferences(nextPrefs);
+              setServerDefaults(nextServerDefaults);
+              setDanmuDisplay(nextDisplay);
+            }}
+            onClose={() => setSettingsOpen(false)}
+          />
+        </>
       )}
     </div>
   );

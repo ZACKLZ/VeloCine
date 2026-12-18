@@ -40,11 +40,15 @@ const resolvedDataDir = path.resolve(
 export const config = {
   embyUrl: stripTrailingSlash(process.env.EMBY_URL || 'http://127.0.0.1:8096'),
   strmBaseUrl: stripTrailingSlash(process.env.STRM_BASE_URL || ''),
+  danmuApiUrl: stripTrailingSlash(process.env.DANMU_API_URL || ''),
+  danmuApiToken: (process.env.DANMU_API_TOKEN || '').trim(),
   port: Number(process.env.PORT || 18200),
   host: process.env.HOST || '0.0.0.0',
   dataDir: resolvedDataDir,
   subtitlesCacheDir: path.join(resolvedDataDir, 'subtitles-cache'),
+  danmuCacheDir: path.join(resolvedDataDir, 'danmu-cache'),
   sessionsFile: path.join(resolvedDataDir, 'sessions.json'),
+  userPrefsFile: path.join(resolvedDataDir, 'user-prefs.json'),
   cookieName: 'velocine_sid',
   clientName: 'VeloCine',
   clientVersion: '1.0.0',
@@ -52,3 +56,4 @@ export const config = {
 
 fs.mkdirSync(config.dataDir, { recursive: true });
 fs.mkdirSync(config.subtitlesCacheDir, { recursive: true });
+fs.mkdirSync(config.danmuCacheDir, { recursive: true });

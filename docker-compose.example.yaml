@@ -14,6 +14,9 @@ services:
       - EMBY_URL=http://your-emby-server:8096
       # Optional: STRM / 302 service base URL for link diagnostics
       # - STRM_BASE_URL=http://your-strm-service:18003
+      # Optional: default Danmu API server (DanDanPlay v2 / danmu_api compatible)
+      # - DANMU_API_URL=http://your-danmu-api:9321
+      # - DANMU_API_TOKEN=
       - PORT=18200
       - HOST=0.0.0.0
       - DATA_DIR=/app/data
