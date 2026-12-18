@@ -369,10 +369,15 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
                       <CheckCircle2 className="h-4 w-4" />
                       直链可硬解
                     </>
+                  ) : assessment.level === 'audio_remux' ? (
+                    <>
+                      <AlertTriangle className="h-4 w-4" />
+                      原画可播 · 仅需转音频（{assessment.reasons[0] || '音轨不兼容'}）
+                    </>
                   ) : (
                     <>
                       <AlertTriangle className="h-4 w-4" />
-                      建议切兼容模式（{assessment.reasons[0] || '编码不兼容'}）
+                      建议核显转码（{assessment.reasons[0] || '编码不兼容'}）
                     </>
                   )}
                 </span>

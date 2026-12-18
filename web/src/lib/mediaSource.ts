@@ -201,6 +201,38 @@ export function pickPreferredSubtitle(
   return fallback.index;
 }
 
+export function isBrowserCompatibleAudioCodec(codec?: string): boolean {
+  const c = (codec || '').toLowerCase();
+  return c === 'aac' || c === 'mp4a' || c === 'mp3' || c === 'opus' || c === 'flac' || c === 'vorbis';
+}
+
+export function pickCompatibleAudioForRemux(
+  audioStreams: EmbyStream[],
+  currentAudioIdx: number | undefined,
+  pref: AudioLangPref = 'default'
+): number | undefined {
+  if (!audioStreams || audioStreams.length === 0) return currentAudioIdx;
+
+  const current = audioStreams.find((a) => a.index === currentAudioIdx);
+  if (current && isBrowserCompatibleAudioCodec(current.codec)) {
+    return current.index;
+  }
+
+  const compatible = audioStreams.filter((a) => isBrowserCompatibleAudioCodec(a.codec));
+  if (compatible.length === 0) {
+    return currentAudioIdx;
+  }
+
+  // Prefer matching language of current track first
+  const curLang = (current?.language || '').toLowerCase();
+  if (curLang) {
+    const sameLang = compatible.find((a) => (a.language || '').toLowerCase() === curLang);
+    if (sameLang) return sameLang.index;
+  }
+
+  return pickPreferredAudio(compatible, compatible[0].index, pref) ?? compatible[0].index;
+}
+
 export function pickPreferredAudio(
   audioStreams: EmbyStream[],
   embyDefaultIdx: number | undefined,

@@ -26,6 +26,7 @@ import { DanmuOverlay } from './DanmuOverlay';
 import { api, formatSeconds } from '../lib/api';
 import {
   formatMediaSourceMeta,
+  pickCompatibleAudioForRemux,
   pickDefaultMediaSource,
   pickPreferredAudio,
   pickPreferredSubtitle,
@@ -69,22 +70,22 @@ const MODE_META: Record<PlayerMode, { label: string; short: string; color: strin
     color: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
   },
   remux: {
-    label: '视频直拷 · 仅转 AAC',
+    label: '原画 · 仅转音频',
     short: '仅转音频',
     color: 'bg-violet-500/20 text-violet-300 border-violet-500/40',
   },
   '1080p8m': {
-    label: 'Emby 核显 · 1080P 8M',
+    label: '核显转码 · 1080P 8M',
     short: '核显 1080P',
     color: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
   },
   '1080p4m': {
-    label: 'Emby 核显 · 1080P 4M',
+    label: '核显省流 · 1080P 4M',
     short: '核显 4M',
     color: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
   },
   '720p4m': {
-    label: 'Emby 核显 · 720P 流畅',
+    label: '核显流畅 · 720P 3.5M',
     short: '核显 720P',
     color: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
   },
@@ -403,12 +404,21 @@ export function PlayerOverlay({
     video.load();
 
     // HLS Compatible Modes
+    const effectiveAudioIdx =
+      mode === 'remux'
+        ? pickCompatibleAudioForRemux(
+            source.audioStreams,
+            selectedAudioIdx,
+            preferences.defaultAudioLang
+          )
+        : selectedAudioIdx;
+
     const qs = new URLSearchParams({
       mediaSourceId: source.id,
       mode,
     });
-    if (selectedAudioIdx !== undefined) {
-      qs.set('audioStreamIndex', String(selectedAudioIdx));
+    if (effectiveAudioIdx !== undefined) {
+      qs.set('audioStreamIndex', String(effectiveAudioIdx));
     }
     if (burnSubIdx !== null) {
       qs.set('burnSubtitleIndex', String(burnSubIdx));
@@ -419,8 +429,12 @@ export function PlayerOverlay({
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
-        maxBufferLength: 30,
+        maxBufferLength: 45,
+        maxMaxBufferLength: 90,
         backBufferLength: 30,
+        maxBufferHole: 0.5,
+        highBufferWatchdogPeriod: 3,
+        fragLoadingMaxRetry: 6,
       });
       hlsRef.current = hls;
       hls.loadSource(hlsUrl);
@@ -872,7 +886,9 @@ export function PlayerOverlay({
               ? '正在读取影片信息...'
               : mode === 'direct'
                 ? '正在连接直链高速缓冲...'
-                : 'Emby 核显流缓冲中...'}
+                : mode === 'remux'
+                  ? '原画音轨转码缓冲中...'
+                  : 'Emby 核显转码缓冲中...'}
           </div>
         </div>
       )}
@@ -1943,7 +1959,7 @@ export function PlayerOverlay({
                   <span>{a.displayTitle || `音轨 #${a.index}`}</span>
                   <span className="mt-0.5 text-[11px] text-slate-400">
                     {a.codec.toUpperCase()} · {a.channels || 2} 声道
-                    {mode === 'direct' ? ' (切音轨将自动切为仅转音频模式)' : ''}
+                    {mode === 'direct' ? ' (切音轨将切换为「原画 · 仅转音频」模式)' : ''}
                   </span>
                 </button>
               ))}

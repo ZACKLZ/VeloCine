@@ -12,10 +12,10 @@ interface CompatDialogProps {
 
 const MODE_LABELS: Record<PlayerMode, string> = {
   direct: '直链原画',
-  remux: '视频直拷仅转 AAC 音频',
-  '1080p8m': 'Emby 核显兼容流 (1080P 8M)',
-  '1080p4m': 'Emby 核显省流 (1080P 4M)',
-  '720p4m': 'Emby 核显流畅 (720P 3.5M)',
+  remux: '原画 · 仅转音频（画质不变，占家里上行）',
+  '1080p8m': '核显转码 1080P 8M（外网/4G 5G 更流畅）',
+  '1080p4m': '核显省流 1080P 4M',
+  '720p4m': '核显流畅 720P 3.5M',
 };
 
 export function CompatDialog({
@@ -72,8 +72,19 @@ export function CompatDialog({
               className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 text-sm font-bold text-slate-950 transition hover:bg-sky-400 active:scale-[0.99]"
             >
               <Cpu className="h-4 w-4" />
-              切换兼容模式播放（{MODE_LABELS[targetMode]}）
+              {MODE_LABELS[targetMode]}
             </button>
+
+            {assessment.level === 'audio_remux' && (
+              <button
+                type="button"
+                onClick={() => onSwitchMode('1080p8m')}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-500/35 bg-sky-500/15 px-4 text-sm font-medium text-sky-200 transition hover:bg-sky-500/25"
+              >
+                <Cpu className="h-4 w-4" />
+                {MODE_LABELS['1080p8m']}
+              </button>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <button

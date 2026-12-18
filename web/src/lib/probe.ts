@@ -456,8 +456,20 @@ export function evaluateMediaCompatibility(
     if (match) {
       const supportedByProbe = match.probeKey && probe?.codecs[match.probeKey]?.supported;
       if (!supportedByProbe) {
-        audioUnsupported = true;
-        reasons.push(`默认音轨为 ${match.label}，浏览器原生直链通常无声音`);
+        const hasFallbackCompatibleAudio = source.audioStreams.some((a) => {
+          const codec = (a.codec || '').toLowerCase();
+          if (['aac', 'mp4a', 'mp3', 'opus', 'flac', 'vorbis'].includes(codec)) return true;
+          const mapped = unsupportedMap[codec];
+          return Boolean(mapped?.probeKey && probe?.codecs[mapped.probeKey]?.supported);
+        });
+        if (hasFallbackCompatibleAudio) {
+          warnings.push(
+            `默认音轨为 ${match.label}，但片源已自带兼容音轨，浏览器直链会自动回退播放（若无声可在播放器内切换「原画 · 仅转音频」）`
+          );
+        } else {
+          audioUnsupported = true;
+          reasons.push(`默认音轨为 ${match.label}，浏览器原生直链通常无声音`);
+        }
       }
     }
   }
