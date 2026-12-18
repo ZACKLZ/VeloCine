@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { Activity, LogOut, Search, X } from 'lucide-react';
+import { Activity, ArrowLeft, Home, LogOut, Search, X } from 'lucide-react';
 import type { AuthUser, ClientProbeResult } from '../types';
 
 interface TopNavProps {
   user: AuthUser;
   probe: ClientProbeResult | null;
-  activeNav: string;
+  canGoBack: boolean;
+  historyDepth: number;
+  onBack: () => void;
   onGoHome: () => void;
   onSearch: (query: string) => void;
   onOpenProbe: () => void;
@@ -15,7 +17,9 @@ interface TopNavProps {
 export function TopNav({
   user,
   probe,
-  activeNav,
+  canGoBack,
+  historyDepth,
+  onBack,
   onGoHome,
   onSearch,
   onOpenProbe,
@@ -40,21 +44,48 @@ export function TopNav({
   return (
     <header className="sticky top-0 z-30 border-b border-white/10 bg-[#090d16]/75 backdrop-blur-2xl">
       <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 py-3 md:px-6">
-        <button
-          type="button"
-          onClick={onGoHome}
-          className="flex shrink-0 items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-white/5"
-        >
-          <img
-            src="/logo-icon.png"
-            alt="VeloCine"
-            className="h-10 w-10 rounded-xl shadow-lg shadow-amber-500/15"
-          />
-          <div className="hidden sm:block">
-            <div className="text-base font-bold tracking-tight text-white">VeloCine</div>
-            <div className="text-[11px] text-slate-400">车机影视</div>
-          </div>
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onGoHome}
+            className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-left hover:bg-white/10"
+          >
+            <img
+              src="/logo-icon.png"
+              alt="VeloCine"
+              className="h-10 w-10 rounded-xl shadow-lg shadow-amber-500/15"
+            />
+            <div className="hidden sm:block">
+              <div className="text-base font-bold tracking-tight text-white">VeloCine</div>
+              <div className="text-[11px] text-slate-400">车机影视</div>
+            </div>
+          </button>
+
+          {canGoBack && (
+            <div className="flex items-center gap-1.5 pl-1">
+              <button
+                type="button"
+                onClick={onBack}
+                className="vc-btn-glass inline-flex h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-3.5 text-sm font-semibold text-white"
+              >
+                <ArrowLeft className="h-4 w-4 text-sky-400" />
+                <span>返回</span>
+              </button>
+
+              {historyDepth > 1 && (
+                <button
+                  type="button"
+                  onClick={onGoHome}
+                  title="回到首页"
+                  className="vc-btn-glass hidden md:inline-flex h-11 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-medium text-slate-200"
+                >
+                  <Home className="h-4 w-4 text-slate-300" />
+                  <span>首页</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
 
         <form onSubmit={handleSubmit} className="relative flex-1 max-w-md">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -69,7 +100,7 @@ export function TopNav({
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              className="vc-btn-icon absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-white/15 hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
@@ -79,20 +110,8 @@ export function TopNav({
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
-            onClick={onGoHome}
-            className={`hidden md:inline-flex h-11 items-center rounded-xl px-4 text-sm font-medium transition ${
-              activeNav === 'home'
-                ? 'bg-white/15 text-white'
-                : 'text-slate-300 hover:bg-white/10'
-            }`}
-          >
-            首页
-          </button>
-
-          <button
-            type="button"
             onClick={onOpenProbe}
-            className="inline-flex h-11 items-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/15 px-3.5 text-sm font-medium text-sky-200 transition hover:bg-sky-500/25 active:scale-[0.98]"
+            className="vc-btn-glass inline-flex h-11 items-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/15 px-3.5 text-sm font-medium text-sky-200 hover:bg-sky-500/25"
           >
             <Activity className="h-4 w-4 text-sky-400" />
             <span>车机自检</span>
@@ -110,7 +129,7 @@ export function TopNav({
             type="button"
             onClick={onLogout}
             title="退出登录"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 transition hover:bg-rose-500/20 hover:text-rose-200"
+            className="vc-btn-icon inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 hover:border-rose-400/50 hover:bg-rose-500/20 hover:text-rose-200"
           >
             <LogOut className="h-4 w-4" />
           </button>

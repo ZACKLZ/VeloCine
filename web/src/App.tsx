@@ -95,7 +95,9 @@ export function App() {
           <TopNav
             user={user}
             probe={probe}
-            activeNav={view.page}
+            canGoBack={view.page !== 'home'}
+            historyDepth={history.length}
+            onBack={goBack}
             onGoHome={() => {
               setHistory([]);
               setView({ page: 'home' });
@@ -123,7 +125,6 @@ export function App() {
               <LibraryPage
                 libraryId={view.libraryId}
                 title={view.title}
-                onBack={goBack}
                 onSelectItem={handleSelectItem}
               />
             )}
@@ -133,7 +134,6 @@ export function App() {
                 libraryId="all"
                 title={`搜索：${view.query}`}
                 searchQuery={view.query}
-                onBack={goBack}
                 onSelectItem={handleSelectItem}
               />
             )}
@@ -142,7 +142,6 @@ export function App() {
               <DetailPage
                 itemId={view.itemId}
                 probe={probe}
-                onBack={goBack}
                 onPlay={(params) => setPlayerState(params)}
               />
             )}

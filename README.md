@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="./web/public/logo-icon.png" width="96" height="96" alt="VeloCine Logo" />
+  <img src="./assets/icons/velocine-icon-rounded.png" width="96" height="96" alt="VeloCine Logo" />
 </p>
 
-<h1 align="center">VeloCine · 车机影视</h1>
+<h1 align="center">VeloCine</h1>
 
 <p align="center">
-  专为新能源车载浏览器打造的 Emby 影视 Web 客户端 — 原生直链 + 硬件兼容双模 + 车机解码自检
+  专为车载浏览器打造的 Emby 影视 Web 客户端 — 原生直链 + 硬件兼容双模 + 车机解码自检
 </p>
 
 ---
@@ -97,6 +97,17 @@ npm run typecheck
 npm run build
 npm start
 ```
+
+---
+
+## 图标资源
+
+项目提供统一折光光翼风格的标准品牌图标（均保存在 `assets/icons/` 目录），方便在导航面板、Docker 仪表盘或书签中直接引用：
+
+| 圆角透明底（512×512） | 方形满铺（512×512） | 圆形透明底（512×512） |
+| :---: | :---: | :---: |
+| <img src="./assets/icons/velocine-icon-rounded.png" width="88" alt="Rounded" /> | <img src="./assets/icons/velocine-icon-square.png" width="88" alt="Square" /> | <img src="./assets/icons/velocine-icon-circle.png" width="88" alt="Circle" /> |
+| `assets/icons/velocine-icon-rounded.png` | `assets/icons/velocine-icon-square.png` | `assets/icons/velocine-icon-circle.png` |
 
 ---
 

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle2,
   Cpu,
   Film,
@@ -24,7 +23,6 @@ import type {
 interface DetailPageProps {
   itemId: string;
   probe: ClientProbeResult | null;
-  onBack: () => void;
   onPlay: (params: {
     item: EmbyItem;
     mode: PlayerMode;
@@ -33,7 +31,7 @@ interface DetailPageProps {
   }) => void;
 }
 
-export function DetailPage({ itemId, probe, onBack, onPlay }: DetailPageProps) {
+export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
   const [item, setItem] = useState<EmbyItem | null>(null);
   const [seasons, setSeasons] = useState<EmbyItem[]>([]);
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
@@ -192,17 +190,8 @@ export function DetailPage({ itemId, probe, onBack, onPlay }: DetailPageProps) {
         <div className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/35 to-black/30" />
 
         <div className="relative mx-auto flex max-w-[1400px] flex-col gap-7 px-4 py-6 md:flex-row md:px-8 md:py-10">
-          <div className="shrink-0">
-            <button
-              type="button"
-              onClick={onBack}
-              className="mb-4 inline-flex h-11 items-center gap-2 rounded-xl border border-white/15 bg-black/45 px-4 text-sm text-white backdrop-blur-md transition hover:bg-black/70"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              返回
-            </button>
-
-            <div className="hidden md:block w-56 overflow-hidden rounded-2xl border border-white/15 bg-slate-900 shadow-2xl">
+          <div className="hidden md:block shrink-0">
+            <div className="w-56 overflow-hidden rounded-2xl border border-white/15 bg-slate-900 shadow-2xl">
               {!posterFailed ? (
                 <img
                   src={getEmbyImageUrl(item.Id, 'Primary', 480, item.ImageTags?.Primary)}
@@ -325,7 +314,7 @@ export function DetailPage({ itemId, probe, onBack, onPlay }: DetailPageProps) {
                     <button
                       type="button"
                       onClick={() => handleStartPlay(playTarget, resumeTicks)}
-                      className="inline-flex h-12 items-center gap-2 rounded-2xl bg-white px-6 text-sm font-bold text-slate-950 shadow-xl transition hover:bg-sky-100 active:scale-[0.98]"
+                      className="vc-btn-primary inline-flex h-12 items-center gap-2 rounded-2xl bg-white px-6 text-sm font-bold text-slate-950 shadow-xl"
                     >
                       <Play className="h-4 w-4 fill-current" />
                       继续播放 ({formatTicks(resumeTicks)})
@@ -333,7 +322,7 @@ export function DetailPage({ itemId, probe, onBack, onPlay }: DetailPageProps) {
                     <button
                       type="button"
                       onClick={() => handleStartPlay(playTarget, 0)}
-                      className="inline-flex h-12 items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-5 text-sm font-semibold text-white backdrop-blur-md hover:bg-white/20"
+                      className="vc-btn-glass inline-flex h-12 items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-5 text-sm font-semibold text-white backdrop-blur-md"
                     >
                       <RotateCcw className="h-4 w-4" />
                       从头播放
@@ -343,7 +332,7 @@ export function DetailPage({ itemId, probe, onBack, onPlay }: DetailPageProps) {
                   <button
                     type="button"
                     onClick={() => handleStartPlay(playTarget, 0)}
-                    className="inline-flex h-12 items-center gap-2 rounded-2xl bg-white px-7 text-sm font-bold text-slate-950 shadow-xl transition hover:bg-sky-100 active:scale-[0.98]"
+                    className="vc-btn-primary inline-flex h-12 items-center gap-2 rounded-2xl bg-white px-7 text-sm font-bold text-slate-950 shadow-xl"
                   >
                     <Play className="h-4 w-4 fill-current" />
                     {item.Type === 'Series'
@@ -355,7 +344,7 @@ export function DetailPage({ itemId, probe, onBack, onPlay }: DetailPageProps) {
                 <button
                   type="button"
                   onClick={() => handleStartPlay(playTarget, resumeTicks, '1080p8m')}
-                  className="inline-flex h-12 items-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-5 text-sm font-medium text-slate-100 backdrop-blur-md hover:bg-white/20"
+                  className="vc-btn-glass inline-flex h-12 items-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-5 text-sm font-medium text-slate-100 backdrop-blur-md"
                 >
                   <Cpu className="h-4 w-4 text-sky-400" />
                   核显 1080P 兼容流

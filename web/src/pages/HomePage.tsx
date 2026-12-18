@@ -171,7 +171,7 @@ export function HomePage({ onSelectLibrary, onSelectItem }: HomePageProps) {
                 <button
                   type="button"
                   onClick={() => onSelectItem(activeHero)}
-                  className="inline-flex h-12 items-center gap-2 rounded-2xl bg-white px-6 text-sm font-bold text-slate-950 shadow-xl transition hover:bg-sky-100 active:scale-[0.98]"
+                  className="vc-btn-primary inline-flex h-12 items-center gap-2 rounded-2xl bg-white px-6 text-sm font-bold text-slate-950 shadow-xl"
                 >
                   <Play className="h-4 w-4 fill-current" />
                   立即观看
@@ -179,7 +179,7 @@ export function HomePage({ onSelectLibrary, onSelectItem }: HomePageProps) {
                 <button
                   type="button"
                   onClick={() => onSelectItem(activeHero)}
-                  className="inline-flex h-12 items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-5 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/20 active:scale-[0.98]"
+                  className="vc-btn-glass inline-flex h-12 items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-5 text-sm font-semibold text-white backdrop-blur-md"
                 >
                   <Info className="h-4 w-4" />
                   详情
@@ -209,14 +209,14 @@ export function HomePage({ onSelectLibrary, onSelectItem }: HomePageProps) {
                     onClick={() =>
                       setHeroIdx((idx) => (idx - 1 + heroItems.length) % heroItems.length)
                     }
-                    className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white backdrop-blur-md hover:bg-black/65"
+                    className="vc-btn-icon flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white backdrop-blur-md hover:bg-black/65"
                   >
                     <ChevronLeft className="h-5 w-5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setHeroIdx((idx) => (idx + 1) % heroItems.length)}
-                    className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white backdrop-blur-md hover:bg-black/65"
+                    className="vc-btn-icon flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white backdrop-blur-md hover:bg-black/65"
                   >
                     <ChevronRight className="h-5 w-5" />
                   </button>

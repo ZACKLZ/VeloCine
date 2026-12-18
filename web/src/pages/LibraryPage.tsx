@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { MediaCard } from '../components/MediaCard';
 import { api } from '../lib/api';
 import type { EmbyItem } from '../types';
@@ -8,7 +8,6 @@ interface LibraryPageProps {
   libraryId: string;
   title: string;
   searchQuery?: string;
-  onBack: () => void;
   onSelectItem: (item: EmbyItem) => void;
 }
 
@@ -18,7 +17,6 @@ export function LibraryPage({
   libraryId,
   title,
   searchQuery,
-  onBack,
   onSelectItem,
 }: LibraryPageProps) {
   const [items, setItems] = useState<EmbyItem[]>([]);
@@ -63,18 +61,9 @@ export function LibraryPage({
   return (
     <div className="mx-auto max-w-[1600px] space-y-5 p-4 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-white hover:bg-white/10"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
-          <div>
-            <h1 className="text-lg font-bold text-white">{title}</h1>
-            <p className="text-xs text-slate-400">共 {total} 项</p>
-          </div>
+        <div>
+          <h1 className="text-xl font-bold text-white">{title}</h1>
+          <p className="mt-0.5 text-xs text-slate-400">共 {total} 项</p>
         </div>
 
         {!searchQuery && (
