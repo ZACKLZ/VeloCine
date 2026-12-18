@@ -29,6 +29,7 @@ import {
   pickDefaultMediaSource,
   pickPreferredAudio,
   pickPreferredSubtitle,
+  processDanmuComments,
   saveDanmuDisplaySettings,
   setPreferredSourceType,
 } from '../lib/mediaSource';
@@ -54,6 +55,7 @@ interface PlayerOverlayProps {
   serverDefaults: ServerDefaults;
   danmuDisplay: DanmuDisplaySettings;
   onDanmuDisplayChange: (next: DanmuDisplaySettings) => void;
+  onPreferencesUpdated: (nextPrefs: UserPreferences) => void;
   onSelectEpisode?: (ep: EmbyItem) => void;
   onOpenProbe: () => void;
   onOpenSettings: () => void;
@@ -112,6 +114,7 @@ export function PlayerOverlay({
   serverDefaults,
   danmuDisplay,
   onDanmuDisplayChange,
+  onPreferencesUpdated,
   onSelectEpisode,
   onOpenProbe,
   onOpenSettings,
@@ -174,6 +177,7 @@ export function PlayerOverlay({
   const [selectedDanmuAnimeId, setSelectedDanmuAnimeId] = useState<number>(0);
   const [danmuKeyword, setDanmuKeyword] = useState('');
   const [danmuOffsetSec, setDanmuOffsetSec] = useState(0);
+  const [danmuTab, setDanmuTab] = useState<'source' | 'style'>('source');
 
   const danmuSourceAvailable =
     preferences.danmuSourceMode === 'custom'
@@ -181,6 +185,23 @@ export function PlayerOverlay({
       : preferences.danmuSourceMode === 'server'
         ? serverDefaults.danmuConfigured
         : false;
+
+  const hasSubtitles = Boolean(source && source.subtitleStreams.length > 0);
+
+  const processedDanmuComments = useMemo(
+    () =>
+      processDanmuComments(danmuComments, {
+        dedup: preferences.danmuDedup,
+        dedupWindowSec: preferences.danmuDedupWindowSec,
+        blockKeywords: preferences.danmuBlockKeywords,
+      }),
+    [
+      danmuComments,
+      preferences.danmuDedup,
+      preferences.danmuDedupWindowSec,
+      preferences.danmuBlockKeywords,
+    ]
+  );
 
   const nextEpisode = useMemo(() => {
     if (episodes.length === 0) return null;
@@ -306,7 +327,10 @@ export function PlayerOverlay({
             episodeTitle: res.matched.episodeTitle,
             episodeId: res.matched.episodeId,
           });
-          const data = await api.getDanmuComments(res.matched.episodeId);
+          const data = await api.getDanmuComments(
+            res.matched.episodeId,
+            preferences.danmuConvertToSimplified
+          );
           if (active) setDanmuComments(data.comments || []);
         } else if (res.animes?.length > 0) {
           setSelectedDanmuAnimeId(res.animes[0].animeId);
@@ -621,7 +645,7 @@ export function PlayerOverlay({
     setSelectedDanmuAnimeId(animeId);
     setDanmuMatchInfo({ animeTitle, episodeTitle, episodeId });
     try {
-      const data = await api.getDanmuComments(episodeId);
+      const data = await api.getDanmuComments(episodeId, preferences.danmuConvertToSimplified);
       setDanmuComments(data.comments || []);
     } catch (err) {
       setDanmuError(err instanceof Error ? err.message : '弹幕拉取失败');
@@ -654,6 +678,35 @@ export function PlayerOverlay({
     const next = { ...danmuDisplay, ...patch };
     saveDanmuDisplaySettings(next);
     onDanmuDisplayChange(next);
+  };
+
+  const updateDanmuPrefQuick = async (patch: Partial<UserPreferences>) => {
+    const optimistic = { ...preferences, ...patch };
+    onPreferencesUpdated(optimistic);
+    try {
+      const res = await api.updatePreferences(patch);
+      onPreferencesUpdated(res.preferences);
+    } catch {
+      // keep optimistic update in UI
+    }
+    if (
+      patch.danmuConvertToSimplified !== undefined &&
+      danmuMatchInfo?.episodeId &&
+      danmuSourceAvailable
+    ) {
+      setDanmuLoading(true);
+      try {
+        const data = await api.getDanmuComments(
+          danmuMatchInfo.episodeId,
+          patch.danmuConvertToSimplified
+        );
+        setDanmuComments(data.comments || []);
+      } catch {
+        // ignore
+      } finally {
+        setDanmuLoading(false);
+      }
+    }
   };
 
   const toggleFullscreen = () => {
@@ -781,9 +834,10 @@ export function PlayerOverlay({
       {/* Canvas Danmu Overlay */}
       <DanmuOverlay
         videoRef={videoRef}
-        comments={danmuComments}
+        comments={processedDanmuComments}
         enabled={danmuEnabled && preferences.danmuSourceMode !== 'off'}
         playing={playing}
+        playbackRate={playbackRate}
         offsetSec={danmuOffsetSec}
         style={danmuDisplay}
       />
@@ -1118,7 +1172,7 @@ export function PlayerOverlay({
               type="button"
               onClick={() => setDrawer(drawer === 'danmu' ? 'none' : 'danmu')}
               className={`inline-flex h-11 items-center gap-2 rounded-xl px-3.5 text-xs font-medium transition ${
-                danmuEnabled && danmuComments.length > 0
+                danmuEnabled && processedDanmuComments.length > 0
                   ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/35'
                   : 'bg-white/10 text-white hover:bg-white/20'
               }`}
@@ -1129,7 +1183,7 @@ export function PlayerOverlay({
                 <span className="text-[10px] text-sky-300">匹配中</span>
               ) : danmuComments.length > 0 ? (
                 <span className="rounded bg-black/30 px-1.5 py-0.5 text-[10px]">
-                  {danmuEnabled ? danmuComments.length : '关'}
+                  {danmuEnabled ? processedDanmuComments.length : '关'}
                 </span>
               ) : null}
             </button>
@@ -1137,10 +1191,14 @@ export function PlayerOverlay({
             <button
               type="button"
               onClick={() => setDrawer(drawer === 'subtitles' ? 'none' : 'subtitles')}
-              className="inline-flex h-11 items-center gap-2 rounded-xl bg-white/10 px-3.5 text-xs font-medium text-white hover:bg-white/20"
+              className={`inline-flex h-11 items-center gap-2 rounded-xl px-3.5 text-xs font-medium ${
+                hasSubtitles
+                  ? 'bg-white/10 text-white hover:bg-white/20'
+                  : 'bg-white/5 text-slate-400 hover:bg-white/10'
+              }`}
             >
-              <Captions className="h-4 w-4 text-sky-400" />
-              字幕
+              <Captions className={`h-4 w-4 ${hasSubtitles ? 'text-sky-400' : 'text-slate-500'}`} />
+              <span>{hasSubtitles ? '字幕' : '无字幕'}</span>
             </button>
 
             {source && source.audioStreams.length > 1 && (
@@ -1268,7 +1326,7 @@ export function PlayerOverlay({
           )}
 
           {drawer === 'danmu' && (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               {!danmuSourceAvailable || preferences.danmuSourceMode === 'off' ? (
                 <div className="space-y-3 rounded-xl border border-white/10 bg-white/5 p-3.5 text-xs text-slate-300">
                   <div>
@@ -1290,182 +1348,567 @@ export function PlayerOverlay({
                 </div>
               ) : (
                 <>
-                  {/* Danmu On/Off Toggle */}
-                  <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-xs">
-                    <div>
-                      <div className="font-semibold text-white">
-                        {danmuEnabled ? '弹幕已开启' : '弹幕已关闭'}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-400">
-                        {danmuMatchInfo
-                          ? `${danmuMatchInfo.episodeTitle} (${danmuComments.length} 条)`
-                          : danmuLoading
-                            ? '正在自动搜索匹配...'
-                            : '未自动匹配到，可下方手动搜索'}
-                      </div>
-                    </div>
+                  {/* 2-Tab Switcher */}
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-black/40 p-1">
                     <button
                       type="button"
-                      onClick={() => setDanmuEnabled((v) => !v)}
-                      className={`h-8 rounded-lg px-3 text-xs font-semibold ${
-                        danmuEnabled
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'bg-white/10 text-slate-300'
+                      onClick={() => setDanmuTab('source')}
+                      className={`h-8 rounded-lg text-xs font-semibold transition ${
+                        danmuTab === 'source'
+                          ? 'bg-sky-500 text-slate-950'
+                          : 'text-slate-300 hover:text-white'
                       }`}
                     >
-                      {danmuEnabled ? '关闭' : '开启'}
+                      弹幕源
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDanmuTab('style')}
+                      className={`h-8 rounded-lg text-xs font-semibold transition ${
+                        danmuTab === 'style'
+                          ? 'bg-sky-500 text-slate-950'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      显示与过滤
                     </button>
                   </div>
 
-                  {danmuError && (
-                    <div className="rounded-xl border border-rose-500/30 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
-                      {danmuError}
-                    </div>
-                  )}
+                  {danmuTab === 'source' ? (
+                    <div className="space-y-3">
+                      {/* Danmu On/Off Toggle */}
+                      <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-xs">
+                        <div className="min-w-0 pr-2">
+                          <div className="font-semibold text-white">
+                            {danmuEnabled ? '弹幕已开启' : '弹幕已关闭'}
+                          </div>
+                          <div className="mt-0.5 truncate text-[11px] text-slate-400">
+                            {danmuMatchInfo
+                              ? preferences.danmuDedup &&
+                                processedDanmuComments.length < danmuComments.length
+                                ? `${danmuMatchInfo.episodeTitle} (${danmuComments.length}→${processedDanmuComments.length}条)`
+                                : `${danmuMatchInfo.episodeTitle} (${processedDanmuComments.length}条)`
+                              : danmuLoading
+                                ? '正在自动搜索匹配...'
+                                : '未自动匹配到，可下方手动搜索'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setDanmuEnabled((v) => !v)}
+                          className={`h-8 shrink-0 rounded-lg px-3 text-xs font-semibold ${
+                            danmuEnabled
+                              ? 'bg-emerald-500 text-slate-950'
+                              : 'bg-white/10 text-slate-300'
+                          }`}
+                        >
+                          {danmuEnabled ? '关闭' : '开启'}
+                        </button>
+                      </div>
 
-                  {/* Manual Danmu Search */}
-                  <form onSubmit={handleSearchDanmu} className="flex gap-1.5">
-                    <div className="relative flex-1">
-                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                      <input
-                        type="text"
-                        value={danmuKeyword}
-                        onChange={(e) => setDanmuKeyword(e.target.value)}
-                        placeholder="搜索剧名匹配弹幕..."
-                        className="h-9 w-full rounded-lg border border-white/15 bg-black/40 pl-8 pr-2.5 text-xs text-white outline-none focus:border-sky-400"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={danmuLoading}
-                      className="h-9 rounded-lg bg-sky-500 px-3 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
-                    >
-                      搜索
-                    </button>
-                  </form>
+                      {danmuError && (
+                        <div className="rounded-xl border border-rose-500/30 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                          {danmuError}
+                        </div>
+                      )}
 
-                  {/* Anime & Episode Picker */}
-                  {danmuAnimes.length > 0 && (
-                    <div className="space-y-2">
-                      <select
-                        value={selectedDanmuAnimeId}
-                        onChange={(e) => setSelectedDanmuAnimeId(Number(e.target.value))}
-                        className="h-9 w-full rounded-lg border border-white/15 bg-black/50 px-2.5 text-xs text-slate-200 outline-none focus:border-sky-400"
+                      {/* Manual Danmu Search */}
+                      <form onSubmit={handleSearchDanmu} className="flex gap-1.5">
+                        <div className="relative flex-1">
+                          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                          <input
+                            type="text"
+                            value={danmuKeyword}
+                            onChange={(e) => setDanmuKeyword(e.target.value)}
+                            placeholder="搜索剧名匹配弹幕..."
+                            className="h-9 w-full rounded-lg border border-white/15 bg-black/40 pl-8 pr-2.5 text-xs text-white outline-none focus:border-sky-400"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={danmuLoading}
+                          className="h-9 rounded-lg bg-sky-500 px-3 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+                        >
+                          搜索
+                        </button>
+                      </form>
+
+                      {/* Anime & Episode Picker */}
+                      {danmuAnimes.length > 0 && (
+                        <div className="space-y-2">
+                          <select
+                            value={selectedDanmuAnimeId}
+                            onChange={(e) => setSelectedDanmuAnimeId(Number(e.target.value))}
+                            className="h-9 w-full rounded-lg border border-white/15 bg-black/50 px-2.5 text-xs text-slate-200 outline-none focus:border-sky-400"
+                          >
+                            {danmuAnimes.map((a) => (
+                              <option key={a.animeId} value={a.animeId}>
+                                {a.animeTitle} ({a.episodes.length}集)
+                              </option>
+                            ))}
+                          </select>
+
+                          <div className="max-h-32 space-y-1 overflow-y-auto pr-1">
+                            {(
+                              danmuAnimes.find((a) => a.animeId === selectedDanmuAnimeId) ||
+                              danmuAnimes[0]
+                            )?.episodes.map((ep) => {
+                              const currentAnime =
+                                danmuAnimes.find((a) => a.animeId === selectedDanmuAnimeId) ||
+                                danmuAnimes[0];
+                              const isCur = danmuMatchInfo?.episodeId === ep.episodeId;
+                              return (
+                                <button
+                                  key={ep.episodeId}
+                                  type="button"
+                                  onClick={() =>
+                                    handleLoadDanmuEpisode(
+                                      currentAnime.animeTitle,
+                                      currentAnime.animeId,
+                                      ep.episodeId,
+                                      ep.episodeTitle
+                                    )
+                                  }
+                                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] ${
+                                    isCur
+                                      ? 'bg-sky-500/25 font-semibold text-sky-200'
+                                      : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                                  }`}
+                                >
+                                  <span className="line-clamp-1">{ep.episodeTitle}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Offset */}
+                      <div className="border-t border-white/10 pt-2.5">
+                        <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-400">
+                          <span>弹幕时间偏移</span>
+                          <span className="font-mono text-sky-300">
+                            {danmuOffsetSec > 0 ? `+${danmuOffsetSec.toFixed(1)}s` : `${danmuOffsetSec.toFixed(1)}s`}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-5 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setDanmuOffsetSec((s) => Math.max(-60, Number((s - 5).toFixed(1))))}
+                            className="h-8 rounded-lg bg-white/10 text-[11px] text-white hover:bg-white/20"
+                          >
+                            -5s
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDanmuOffsetSec((s) => Math.max(-60, Number((s - 0.5).toFixed(1))))}
+                            className="h-8 rounded-lg bg-white/10 text-[11px] text-white hover:bg-white/20"
+                          >
+                            -0.5s
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDanmuOffsetSec(0)}
+                            className="h-8 rounded-lg bg-white/10 text-[11px] text-slate-300 hover:bg-white/20"
+                          >
+                            归零
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDanmuOffsetSec((s) => Math.min(60, Number((s + 0.5).toFixed(1))))}
+                            className="h-8 rounded-lg bg-white/10 text-[11px] text-white hover:bg-white/20"
+                          >
+                            +0.5s
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDanmuOffsetSec((s) => Math.min(60, Number((s + 5).toFixed(1))))}
+                            className="h-8 rounded-lg bg-white/10 text-[11px] text-white hover:bg-white/20"
+                          >
+                            +5s
+                          </button>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrawer('none');
+                          onOpenSettings();
+                        }}
+                        className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 text-[11px] text-slate-300 hover:bg-white/10 hover:text-white"
                       >
-                        {danmuAnimes.map((a) => (
-                          <option key={a.animeId} value={a.animeId}>
-                            {a.animeTitle} ({a.episodes.length}集)
-                          </option>
-                        ))}
-                      </select>
+                        <Settings className="h-3.5 w-3.5" />
+                        高级弹幕与屏蔽词设置
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {/* Simplified & Dedup Live Toggles */}
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDanmuPrefQuick({
+                              danmuConvertToSimplified: !preferences.danmuConvertToSimplified,
+                            })
+                          }
+                          className={`h-9 rounded-lg border text-xs font-medium ${
+                            preferences.danmuConvertToSimplified
+                              ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                              : 'border-white/10 bg-white/5 text-slate-300'
+                          }`}
+                        >
+                          转简体：{preferences.danmuConvertToSimplified ? '开' : '关'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDanmuPrefQuick({
+                              danmuDedup: !preferences.danmuDedup,
+                            })
+                          }
+                          className={`h-9 rounded-lg border text-xs font-medium ${
+                            preferences.danmuDedup
+                              ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                              : 'border-white/10 bg-white/5 text-slate-300'
+                          }`}
+                        >
+                          去重合并：{preferences.danmuDedup ? '开' : '关'}
+                        </button>
+                      </div>
 
-                      <div className="max-h-32 space-y-1 overflow-y-auto pr-1">
-                        {(
-                          danmuAnimes.find((a) => a.animeId === selectedDanmuAnimeId) ||
-                          danmuAnimes[0]
-                        )?.episodes.map((ep) => {
-                          const currentAnime =
-                            danmuAnimes.find((a) => a.animeId === selectedDanmuAnimeId) ||
-                            danmuAnimes[0];
-                          const isCur = danmuMatchInfo?.episodeId === ep.episodeId;
-                          return (
+                      {/* Top Lines */}
+                      <div>
+                        <div className="mb-1 text-[11px] text-slate-400">上方固定行数</div>
+                        <div className="grid grid-cols-5 gap-1">
+                          {([0, 1, 2, 3, 4] as const).map((n) => (
                             <button
-                              key={ep.episodeId}
+                              key={n}
                               type="button"
-                              onClick={() =>
-                                handleLoadDanmuEpisode(
-                                  currentAnime.animeTitle,
-                                  currentAnime.animeId,
-                                  ep.episodeId,
-                                  ep.episodeTitle
-                                )
-                              }
-                              className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] ${
-                                isCur
-                                  ? 'bg-sky-500/25 font-semibold text-sky-200'
-                                  : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                              onClick={() => updateDanmuDisplay({ topLines: n })}
+                              className={`h-8 rounded-lg text-[11px] ${
+                                danmuDisplay.topLines === n
+                                  ? 'bg-sky-500 font-bold text-slate-950'
+                                  : 'bg-white/10 text-slate-300'
                               }`}
                             >
-                              <span className="line-clamp-1">{ep.episodeTitle}</span>
+                              {n === 0 ? '关' : `${n}行`}
                             </button>
-                          );
-                        })}
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Rolling Lines */}
+                      <div>
+                        <div className="mb-1 text-[11px] text-slate-400">滚动行数</div>
+                        <div className="grid grid-cols-7 gap-1">
+                          {(
+                            [
+                              { v: 0, l: '关' },
+                              { v: 2, l: '2' },
+                              { v: 4, l: '4' },
+                              { v: 6, l: '6' },
+                              { v: 8, l: '8' },
+                              { v: 10, l: '10' },
+                              { v: 99, l: '∞' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.v}
+                              type="button"
+                              onClick={() => updateDanmuDisplay({ rollingLines: opt.v })}
+                              className={`h-8 rounded-lg text-[11px] ${
+                                danmuDisplay.rollingLines === opt.v
+                                  ? 'bg-sky-500 font-bold text-slate-950'
+                                  : 'bg-white/10 text-slate-300'
+                              }`}
+                            >
+                              {opt.l}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Bottom Lines */}
+                      <div>
+                        <div className="mb-1 text-[11px] text-slate-400">下方固定行数</div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {([0, 1, 2, 3] as const).map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              onClick={() => updateDanmuDisplay({ bottomLines: n })}
+                              className={`h-8 rounded-lg text-[11px] ${
+                                danmuDisplay.bottomLines === n
+                                  ? 'bg-sky-500 font-bold text-slate-950'
+                                  : 'bg-white/10 text-slate-300'
+                              }`}
+                            >
+                              {n === 0 ? '关' : `${n}行`}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Speed + Sync */}
+                      <div>
+                        <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
+                          <span>弹幕速度</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateDanmuDisplay({ syncPlaybackRate: !danmuDisplay.syncPlaybackRate })
+                            }
+                            className={`rounded px-1.5 py-0.5 text-[10px] ${
+                              danmuDisplay.syncPlaybackRate
+                                ? 'bg-sky-500/25 text-sky-300'
+                                : 'bg-white/10 text-slate-400'
+                            }`}
+                          >
+                            {danmuDisplay.syncPlaybackRate ? '已随倍速' : '固定速度'}
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-5 gap-1">
+                          {(
+                            [
+                              { v: 13, l: '极慢' },
+                              { v: 10.5, l: '较慢' },
+                              { v: 8.5, l: '适中' },
+                              { v: 6.5, l: '较快' },
+                              { v: 4.5, l: '极快' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.v}
+                              type="button"
+                              onClick={() => updateDanmuDisplay({ durationSec: opt.v })}
+                              className={`h-8 rounded-lg text-[11px] ${
+                                danmuDisplay.durationSec === opt.v
+                                  ? 'bg-sky-500 font-bold text-slate-950'
+                                  : 'bg-white/10 text-slate-300'
+                              }`}
+                            >
+                              {opt.l}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Font size */}
+                      <div>
+                        <div className="mb-1 text-[11px] text-slate-400">字号</div>
+                        <div className="grid grid-cols-5 gap-1">
+                          {([16, 20, 24, 28, 32] as const).map((px) => (
+                            <button
+                              key={px}
+                              type="button"
+                              onClick={() => updateDanmuDisplay({ fontSizePx: px })}
+                              className={`h-8 rounded-lg text-[11px] ${
+                                danmuDisplay.fontSizePx === px
+                                  ? 'bg-sky-500 font-bold text-slate-950'
+                                  : 'bg-white/10 text-slate-300'
+                              }`}
+                            >
+                              {px}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Opacity & Stroke */}
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <div className="mb-1 text-[11px] text-slate-400">不透明度</div>
+                          <div className="grid grid-cols-5 gap-1">
+                            {([0.3, 0.5, 0.7, 0.85, 1] as const).map((op) => (
+                              <button
+                                key={op}
+                                type="button"
+                                onClick={() => updateDanmuDisplay({ opacity: op })}
+                                className={`h-8 rounded-lg text-[10px] ${
+                                  danmuDisplay.opacity === op
+                                    ? 'bg-sky-500 font-bold text-slate-950'
+                                    : 'bg-white/10 text-slate-300'
+                                }`}
+                              >
+                                {Math.round(op * 100)}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="mb-1 text-[11px] text-slate-400">描边</div>
+                          <div className="grid grid-cols-4 gap-1">
+                            {(
+                              [
+                                { v: 0, l: '无' },
+                                { v: 1.5, l: '细' },
+                                { v: 3, l: '中' },
+                                { v: 4.5, l: '粗' },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.v}
+                                type="button"
+                                onClick={() => updateDanmuDisplay({ strokeWidth: opt.v })}
+                                className={`h-8 rounded-lg text-[10px] ${
+                                  danmuDisplay.strokeWidth === opt.v
+                                    ? 'bg-sky-500 font-bold text-slate-950'
+                                    : 'bg-white/10 text-slate-300'
+                                }`}
+                              >
+                                {opt.l}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       </div>
                     </div>
                   )}
+                </>
+              )}
+            </div>
+          )}
 
-                  {/* Quick Style Controls */}
+          {drawer === 'subtitles' && (
+            <div className="space-y-4">
+              {!hasSubtitles ? (
+                <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-5 text-center">
+                  <div className="text-sm font-semibold text-slate-200">当前影片无可用字幕</div>
+                  <div className="mt-1 text-xs text-slate-400">
+                    未检测到内封或外挂字幕轨
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedSubIdx(null);
+                        if (burnSubIdx !== null) switchModePreserveTime(mode, null);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-xs ${
+                        selectedSubIdx === null && burnSubIdx === null
+                          ? 'bg-sky-500/25 text-sky-200 font-semibold'
+                          : 'bg-white/5 text-slate-300'
+                      }`}
+                    >
+                      <span>关闭字幕</span>
+                    </button>
+
+                    {source?.subtitleStreams.map((sub) => {
+                      const isActive =
+                        (sub.isGraphical && burnSubIdx === sub.index) ||
+                        (!sub.isGraphical && selectedSubIdx === sub.index && burnSubIdx === null);
+                      const tag = sub.isGraphical
+                        ? '[图形字幕-需兼容烧录]'
+                        : sub.isExternal
+                          ? '[外挂]'
+                          : '[内封-自动缓存]';
+
+                      return (
+                        <button
+                          key={sub.index}
+                          type="button"
+                          onClick={() => {
+                            if (sub.isGraphical) {
+                              const targetMode = mode === 'direct' ? '1080p8m' : mode;
+                              switchModePreserveTime(targetMode, sub.index);
+                            } else {
+                              setSelectedSubIdx(sub.index);
+                              if (burnSubIdx !== null) switchModePreserveTime(mode, null);
+                            }
+                          }}
+                          className={`flex w-full flex-col rounded-xl px-3 py-2.5 text-left text-xs ${
+                            isActive
+                              ? 'bg-sky-500/25 text-sky-200 font-semibold'
+                              : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          <span className="line-clamp-1">{sub.displayTitle || `字幕 #${sub.index}`}</span>
+                          <span className="mt-0.5 text-[11px] text-slate-400">
+                            {sub.codec.toUpperCase()} · {tag}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Subtitle style settings */}
                   <div className="space-y-3 border-t border-white/10 pt-3">
                     <div>
-                      <div className="mb-1 text-[11px] text-slate-400">显示区域</div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {([
-                          { v: 0.25, l: '顶部25%' },
-                          { v: 0.5, l: '半屏' },
-                          { v: 1, l: '全屏' },
-                        ] as const).map((opt) => (
-                          <button
-                            key={opt.v}
-                            type="button"
-                            onClick={() => updateDanmuDisplay({ area: opt.v })}
-                            className={`h-8 rounded-lg text-xs ${
-                              danmuDisplay.area === opt.v
-                                ? 'bg-sky-500 font-bold text-slate-950'
-                                : 'bg-white/10 text-slate-300'
-                            }`}
-                          >
-                            {opt.l}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="mb-1 text-[11px] text-slate-400">透明度与密度</div>
+                      <div className="mb-1.5 text-[11px] text-slate-400">车机字号</div>
                       <div className="grid grid-cols-4 gap-1.5">
-                        {([0.5, 0.75, 0.9, 1] as const).map((op) => (
+                        {(['sm', 'md', 'lg', 'xl'] as const).map((sz, i) => (
                           <button
-                            key={op}
+                            key={sz}
                             type="button"
-                            onClick={() => updateDanmuDisplay({ opacity: op })}
-                            className={`h-8 rounded-lg text-[11px] ${
-                              danmuDisplay.opacity === op
-                                ? 'bg-sky-500 font-bold text-slate-950'
-                                : 'bg-white/10 text-slate-300'
+                            onClick={() => setSubSize(sz)}
+                            className={`h-9 rounded-lg text-xs ${
+                              subSize === sz ? 'bg-sky-500 text-slate-950 font-bold' : 'bg-white/10 text-slate-300'
                             }`}
                           >
-                            {Math.round(op * 100)}%
+                            {['小', '中', '大', '超大'][i]}
                           </button>
                         ))}
                       </div>
                     </div>
 
                     <div>
-                      <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
-                        <span>弹幕时间偏移</span>
+                      <div className="mb-1.5 text-[11px] text-slate-400">字幕位置 & 背景框</div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {(['low', 'mid', 'high'] as const).map((pos, i) => (
+                          <button
+                            key={pos}
+                            type="button"
+                            onClick={() => setSubBottom(pos)}
+                            className={`h-9 rounded-lg text-xs ${
+                              subBottom === pos ? 'bg-sky-500 text-slate-950 font-bold' : 'bg-white/10 text-slate-300'
+                            }`}
+                          >
+                            {['低', '中', '高'][i]}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setSubBg((b) => !b)}
+                          className={`h-9 rounded-lg text-xs ${
+                            subBg ? 'bg-emerald-500/30 text-emerald-200 font-semibold' : 'bg-white/10 text-slate-300'
+                          }`}
+                        >
+                          黑底
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-400">
+                        <span>时间偏移微调</span>
                         <span className="font-mono text-sky-300">
-                          {danmuOffsetSec > 0 ? `+${danmuOffsetSec.toFixed(1)}s` : `${danmuOffsetSec.toFixed(1)}s`}
+                          {subOffsetSec > 0 ? `+${subOffsetSec.toFixed(1)}s` : `${subOffsetSec.toFixed(1)}s`}
                         </span>
                       </div>
                       <div className="grid grid-cols-3 gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setDanmuOffsetSec((s) => Math.max(-30, Number((s - 0.5).toFixed(1))))}
-                          className="h-8 rounded-lg bg-white/10 text-xs text-white hover:bg-white/20"
+                          onClick={() => setSubOffsetSec((s) => Math.max(-10, Number((s - 0.5).toFixed(1))))}
+                          className="h-9 rounded-lg bg-white/10 text-xs text-white hover:bg-white/20"
                         >
                           -0.5s
                         </button>
                         <button
                           type="button"
-                          onClick={() => setDanmuOffsetSec(0)}
-                          className="h-8 rounded-lg bg-white/10 text-xs text-slate-300 hover:bg-white/20"
+                          onClick={() => setSubOffsetSec(0)}
+                          className="h-9 rounded-lg bg-white/10 text-xs text-slate-300 hover:bg-white/20"
                         >
                           归零
                         </button>
                         <button
                           type="button"
-                          onClick={() => setDanmuOffsetSec((s) => Math.min(30, Number((s + 0.5).toFixed(1))))}
-                          className="h-8 rounded-lg bg-white/10 text-xs text-white hover:bg-white/20"
+                          onClick={() => setSubOffsetSec((s) => Math.min(10, Number((s + 0.5).toFixed(1))))}
+                          className="h-9 rounded-lg bg-white/10 text-xs text-white hover:bg-white/20"
                         >
                           +0.5s
                         </button>
@@ -1474,144 +1917,6 @@ export function PlayerOverlay({
                   </div>
                 </>
               )}
-            </div>
-          )}
-
-          {drawer === 'subtitles' && (
-            <div className="space-y-4">
-              <div className="space-y-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedSubIdx(null);
-                    if (burnSubIdx !== null) switchModePreserveTime(mode, null);
-                  }}
-                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-xs ${
-                    selectedSubIdx === null && burnSubIdx === null
-                      ? 'bg-sky-500/25 text-sky-200 font-semibold'
-                      : 'bg-white/5 text-slate-300'
-                  }`}
-                >
-                  <span>关闭字幕</span>
-                </button>
-
-                {source?.subtitleStreams.map((sub) => {
-                  const isActive =
-                    (sub.isGraphical && burnSubIdx === sub.index) ||
-                    (!sub.isGraphical && selectedSubIdx === sub.index && burnSubIdx === null);
-                  const tag = sub.isGraphical
-                    ? '[图形字幕-需兼容烧录]'
-                    : sub.isExternal
-                      ? '[外挂]'
-                      : '[内封-自动缓存]';
-
-                  return (
-                    <button
-                      key={sub.index}
-                      type="button"
-                      onClick={() => {
-                        if (sub.isGraphical) {
-                          const targetMode = mode === 'direct' ? '1080p8m' : mode;
-                          switchModePreserveTime(targetMode, sub.index);
-                        } else {
-                          setSelectedSubIdx(sub.index);
-                          if (burnSubIdx !== null) switchModePreserveTime(mode, null);
-                        }
-                      }}
-                      className={`flex w-full flex-col rounded-xl px-3 py-2.5 text-left text-xs ${
-                        isActive
-                          ? 'bg-sky-500/25 text-sky-200 font-semibold'
-                          : 'bg-white/5 text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      <span className="line-clamp-1">{sub.displayTitle || `字幕 #${sub.index}`}</span>
-                      <span className="mt-0.5 text-[11px] text-slate-400">
-                        {sub.codec.toUpperCase()} · {tag}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Subtitle style settings */}
-              <div className="space-y-3 border-t border-white/10 pt-3">
-                <div>
-                  <div className="mb-1.5 text-[11px] text-slate-400">车机字号</div>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {(['sm', 'md', 'lg', 'xl'] as const).map((sz, i) => (
-                      <button
-                        key={sz}
-                        type="button"
-                        onClick={() => setSubSize(sz)}
-                        className={`h-9 rounded-lg text-xs ${
-                          subSize === sz ? 'bg-sky-500 text-slate-950 font-bold' : 'bg-white/10 text-slate-300'
-                        }`}
-                      >
-                        {['小', '中', '大', '超大'][i]}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-1.5 text-[11px] text-slate-400">字幕位置 & 背景框</div>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {(['low', 'mid', 'high'] as const).map((pos, i) => (
-                      <button
-                        key={pos}
-                        type="button"
-                        onClick={() => setSubBottom(pos)}
-                        className={`h-9 rounded-lg text-xs ${
-                          subBottom === pos ? 'bg-sky-500 text-slate-950 font-bold' : 'bg-white/10 text-slate-300'
-                        }`}
-                      >
-                        {['低', '中', '高'][i]}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => setSubBg((b) => !b)}
-                      className={`h-9 rounded-lg text-xs ${
-                        subBg ? 'bg-emerald-500/30 text-emerald-200 font-semibold' : 'bg-white/10 text-slate-300'
-                      }`}
-                    >
-                      黑底
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-400">
-                    <span>时间偏移微调</span>
-                    <span className="font-mono text-sky-300">
-                      {subOffsetSec > 0 ? `+${subOffsetSec.toFixed(1)}s` : `${subOffsetSec.toFixed(1)}s`}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setSubOffsetSec((s) => Math.max(-10, Number((s - 0.5).toFixed(1))))}
-                      className="h-9 rounded-lg bg-white/10 text-xs text-white hover:bg-white/20"
-                    >
-                      -0.5s
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSubOffsetSec(0)}
-                      className="h-9 rounded-lg bg-white/10 text-xs text-slate-300 hover:bg-white/20"
-                    >
-                      归零
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSubOffsetSec((s) => Math.min(10, Number((s + 0.5).toFixed(1))))}
-                      className="h-9 rounded-lg bg-white/10 text-xs text-white hover:bg-white/20"
-                    >
-                      +0.5s
-                    </button>
-                  </div>
-                </div>
-              </div>
             </div>
           )}
 

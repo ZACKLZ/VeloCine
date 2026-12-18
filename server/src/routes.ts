@@ -662,7 +662,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     }
   });
 
-  app.get<{ Params: { episodeId: string } }>(
+  app.get<{ Params: { episodeId: string }; Querystring: { simplified?: string } }>(
     '/api/danmu/comments/:episodeId',
     async (req, reply) => {
       const session = requireSession(req, reply);
@@ -674,10 +674,19 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         return reply.code(400).send({ error: target.reason || '弹幕源未配置' });
       }
 
+      const simplifiedParam = req.query.simplified;
+      const convertToSimplified =
+        simplifiedParam === '0' || simplifiedParam === 'false'
+          ? false
+          : simplifiedParam === '1' || simplifiedParam === 'true'
+            ? true
+            : prefs.danmuConvertToSimplified;
+
       try {
         const result = await fetchDanmuComments(
           { baseUrl: target.baseUrl, token: target.token },
-          req.params.episodeId
+          req.params.episodeId,
+          { convertToSimplified }
         );
         return result;
       } catch (err) {

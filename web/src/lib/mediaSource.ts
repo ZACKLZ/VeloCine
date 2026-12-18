@@ -1,5 +1,6 @@
 import type {
   AudioLangPref,
+  DanmuComment,
   DanmuDisplaySettings,
   EmbyStream,
   MediaSource,
@@ -19,14 +20,24 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   customDanmuApiUrl: '',
   customDanmuApiToken: '',
   danmuEnabledByDefault: true,
+  danmuConvertToSimplified: true,
+  danmuDedup: true,
+  danmuDedupWindowSec: 10,
+  danmuBlockKeywords: '',
 };
 
 export const DEFAULT_DANMU_DISPLAY: DanmuDisplaySettings = {
-  opacity: 0.9,
-  fontSize: 'md',
+  rollingLines: 6,
+  topLines: 2,
+  bottomLines: 0,
   area: 0.5,
-  speed: 'normal',
+  durationSec: 8.5,
+  syncPlaybackRate: true,
+  fontSizePx: 24,
+  opacity: 0.85,
+  strokeWidth: 3,
   density: 'normal',
+  showMergeCount: true,
 };
 
 export function getPreferredSourceType(): PreferredSourceType {
@@ -209,27 +220,86 @@ export function pickPreferredAudio(
   return fallback.index;
 }
 
+function pickNearest<T extends number>(val: unknown, allowed: readonly T[], fallback: T): T {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  if (allowed.includes(num as T)) return num as T;
+  let best = fallback;
+  let minDiff = Infinity;
+  for (const a of allowed) {
+    const diff = Math.abs(a - num);
+    if (diff < minDiff) {
+      minDiff = diff;
+      best = a;
+    }
+  }
+  return best;
+}
+
 export function loadDanmuDisplaySettings(): DanmuDisplaySettings {
   try {
     const raw = localStorage.getItem(DANMU_DISPLAY_KEY);
     if (!raw) return { ...DEFAULT_DANMU_DISPLAY };
-    const parsed = JSON.parse(raw) as Partial<DanmuDisplaySettings>;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+
+    // Migrate v1 fontSize ('sm'|'md'|'lg') / speed ('slow'|'normal'|'fast') if present
+    let migratedFontSize = parsed.fontSizePx;
+    if (migratedFontSize === undefined && typeof parsed.fontSize === 'string') {
+      migratedFontSize = parsed.fontSize === 'sm' ? 20 : parsed.fontSize === 'lg' ? 28 : 24;
+    }
+    let migratedDuration = parsed.durationSec;
+    if (migratedDuration === undefined && typeof parsed.speed === 'string') {
+      migratedDuration = parsed.speed === 'slow' ? 10.5 : parsed.speed === 'fast' ? 6.5 : 8.5;
+    }
+
     return {
-      opacity: ([0.5, 0.75, 0.9, 1].includes(Number(parsed.opacity))
-        ? parsed.opacity
-        : DEFAULT_DANMU_DISPLAY.opacity) as DanmuDisplaySettings['opacity'],
-      fontSize: (['sm', 'md', 'lg'].includes(String(parsed.fontSize))
-        ? parsed.fontSize
-        : DEFAULT_DANMU_DISPLAY.fontSize) as DanmuDisplaySettings['fontSize'],
-      area: ([0.25, 0.5, 1].includes(Number(parsed.area))
-        ? parsed.area
-        : DEFAULT_DANMU_DISPLAY.area) as DanmuDisplaySettings['area'],
-      speed: (['slow', 'normal', 'fast'].includes(String(parsed.speed))
-        ? parsed.speed
-        : DEFAULT_DANMU_DISPLAY.speed) as DanmuDisplaySettings['speed'],
+      rollingLines: pickNearest(
+        parsed.rollingLines,
+        [0, 2, 4, 6, 8, 10, 99] as const,
+        DEFAULT_DANMU_DISPLAY.rollingLines
+      ),
+      topLines: pickNearest(
+        parsed.topLines,
+        [0, 1, 2, 3, 4] as const,
+        DEFAULT_DANMU_DISPLAY.topLines
+      ),
+      bottomLines: pickNearest(
+        parsed.bottomLines,
+        [0, 1, 2, 3] as const,
+        DEFAULT_DANMU_DISPLAY.bottomLines
+      ),
+      area: pickNearest(parsed.area, [0.25, 0.5, 0.75, 1] as const, DEFAULT_DANMU_DISPLAY.area),
+      durationSec: pickNearest(
+        migratedDuration,
+        [13, 10.5, 8.5, 6.5, 4.5] as const,
+        DEFAULT_DANMU_DISPLAY.durationSec
+      ),
+      syncPlaybackRate:
+        typeof parsed.syncPlaybackRate === 'boolean'
+          ? parsed.syncPlaybackRate
+          : DEFAULT_DANMU_DISPLAY.syncPlaybackRate,
+      fontSizePx: pickNearest(
+        migratedFontSize,
+        [16, 20, 24, 28, 32] as const,
+        DEFAULT_DANMU_DISPLAY.fontSizePx
+      ),
+      opacity: pickNearest(
+        parsed.opacity,
+        [0.3, 0.5, 0.7, 0.85, 1] as const,
+        DEFAULT_DANMU_DISPLAY.opacity
+      ),
+      strokeWidth: pickNearest(
+        parsed.strokeWidth,
+        [0, 1.5, 3, 4.5] as const,
+        DEFAULT_DANMU_DISPLAY.strokeWidth
+      ),
       density: (['low', 'normal', 'full'].includes(String(parsed.density))
         ? parsed.density
         : DEFAULT_DANMU_DISPLAY.density) as DanmuDisplaySettings['density'],
+      showMergeCount:
+        typeof parsed.showMergeCount === 'boolean'
+          ? parsed.showMergeCount
+          : DEFAULT_DANMU_DISPLAY.showMergeCount,
     };
   } catch {
     return { ...DEFAULT_DANMU_DISPLAY };
@@ -242,4 +312,62 @@ export function saveDanmuDisplaySettings(next: DanmuDisplaySettings): void {
   } catch {
     // ignore storage error
   }
+}
+
+function normalizeDanmuTextForDedup(text: string): string {
+  return text
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, '')
+    .replace(/[!！?？~～.。,，]+$/g, '');
+}
+
+export function processDanmuComments(
+  comments: DanmuComment[],
+  options: {
+    dedup: boolean;
+    dedupWindowSec: number;
+    blockKeywords: string;
+  }
+): DanmuComment[] {
+  if (!comments || comments.length === 0) return [];
+
+  const blocked = options.blockKeywords
+    .split(/[,，\n]/)
+    .map((k) => k.trim().toLowerCase())
+    .filter(Boolean);
+
+  const filtered =
+    blocked.length === 0
+      ? comments
+      : comments.filter((c) => {
+          const lower = c.text.toLowerCase();
+          return !blocked.some((kw) => lower.includes(kw));
+        });
+
+  if (!options.dedup) {
+    return filtered;
+  }
+
+  const windowSec = Math.max(1, options.dedupWindowSec || 10);
+  const lastSeenMap = new Map<string, { index: number; time: number }>();
+  const result: DanmuComment[] = [];
+
+  for (const item of filtered) {
+    const norm = normalizeDanmuTextForDedup(item.text) || item.text.trim();
+    const key = `${item.mode}::${norm}`;
+    const prev = lastSeenMap.get(key);
+
+    if (prev && item.time - prev.time <= windowSec) {
+      const target = result[prev.index];
+      target.repeatCount = (target.repeatCount || 1) + 1;
+      continue;
+    }
+
+    const nextIdx = result.length;
+    result.push({ ...item, repeatCount: 1 });
+    lastSeenMap.set(key, { index: nextIdx, time: item.time });
+  }
+
+  return result;
 }

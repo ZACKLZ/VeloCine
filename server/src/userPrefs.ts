@@ -5,6 +5,7 @@ export type PreferredSourceType = 'strm' | 'local';
 export type SubtitleLangPref = 'zh' | 'zh_en' | 'en' | 'ja' | 'default' | 'off';
 export type AudioLangPref = 'default' | 'zh' | 'en' | 'ja' | 'ko';
 export type DanmuSourceMode = 'server' | 'custom' | 'off';
+export type DanmuDedupWindowSec = 5 | 10 | 20;
 
 export interface UserPreferences {
   preferredSourceType: PreferredSourceType;
@@ -14,6 +15,10 @@ export interface UserPreferences {
   customDanmuApiUrl: string;
   customDanmuApiToken: string;
   danmuEnabledByDefault: boolean;
+  danmuConvertToSimplified: boolean;
+  danmuDedup: boolean;
+  danmuDedupWindowSec: DanmuDedupWindowSec;
+  danmuBlockKeywords: string;
 }
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -24,12 +29,17 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   customDanmuApiUrl: '',
   customDanmuApiToken: '',
   danmuEnabledByDefault: true,
+  danmuConvertToSimplified: true,
+  danmuDedup: true,
+  danmuDedupWindowSec: 10,
+  danmuBlockKeywords: '',
 };
 
 const VALID_SOURCE_TYPES = new Set<PreferredSourceType>(['strm', 'local']);
 const VALID_SUBTITLE_PREFS = new Set<SubtitleLangPref>(['zh', 'zh_en', 'en', 'ja', 'default', 'off']);
 const VALID_AUDIO_PREFS = new Set<AudioLangPref>(['default', 'zh', 'en', 'ja', 'ko']);
 const VALID_DANMU_MODES = new Set<DanmuSourceMode>(['server', 'custom', 'off']);
+const VALID_DEDUP_WINDOWS = new Set<DanmuDedupWindowSec>([5, 10, 20]);
 
 let prefsStore: Record<string, UserPreferences> = {};
 
@@ -40,6 +50,7 @@ function sanitizeUrl(raw: unknown): string {
 
 function normalizePrefs(raw: Partial<UserPreferences> | undefined): UserPreferences {
   const input = raw || {};
+  const rawWindow = Number(input.danmuDedupWindowSec) as DanmuDedupWindowSec;
   return {
     preferredSourceType: VALID_SOURCE_TYPES.has(input.preferredSourceType as PreferredSourceType)
       ? (input.preferredSourceType as PreferredSourceType)
@@ -59,6 +70,21 @@ function normalizePrefs(raw: Partial<UserPreferences> | undefined): UserPreferen
       typeof input.danmuEnabledByDefault === 'boolean'
         ? input.danmuEnabledByDefault
         : DEFAULT_USER_PREFERENCES.danmuEnabledByDefault,
+    danmuConvertToSimplified:
+      typeof input.danmuConvertToSimplified === 'boolean'
+        ? input.danmuConvertToSimplified
+        : DEFAULT_USER_PREFERENCES.danmuConvertToSimplified,
+    danmuDedup:
+      typeof input.danmuDedup === 'boolean'
+        ? input.danmuDedup
+        : DEFAULT_USER_PREFERENCES.danmuDedup,
+    danmuDedupWindowSec: VALID_DEDUP_WINDOWS.has(rawWindow)
+      ? rawWindow
+      : DEFAULT_USER_PREFERENCES.danmuDedupWindowSec,
+    danmuBlockKeywords:
+      typeof input.danmuBlockKeywords === 'string'
+        ? input.danmuBlockKeywords.trim().slice(0, 500)
+        : '',
   };
 }
 

@@ -6,6 +6,7 @@ interface DanmuOverlayProps {
   comments: DanmuComment[];
   enabled: boolean;
   playing: boolean;
+  playbackRate?: number;
   offsetSec: number;
   style: DanmuDisplaySettings;
 }
@@ -21,24 +22,13 @@ interface ActiveDanmu {
   width: number;
   y: number;
   lane: number;
+  isMerged: boolean;
 }
-
-const FONT_PX: Record<DanmuDisplaySettings['fontSize'], number> = {
-  sm: 18,
-  md: 23,
-  lg: 28,
-};
-
-const BASE_DURATION_SEC: Record<DanmuDisplaySettings['speed'], number> = {
-  slow: 11.5,
-  normal: 8.5,
-  fast: 6.0,
-};
 
 const MAX_ACTIVE: Record<DanmuDisplaySettings['density'], number> = {
   low: 25,
   normal: 55,
-  full: 110,
+  full: 120,
 };
 
 function lowerBoundTime(comments: DanmuComment[], targetTime: number): number {
@@ -57,6 +47,7 @@ export function DanmuOverlay({
   comments,
   enabled,
   playing,
+  playbackRate = 1,
   offsetSec,
   style,
 }: DanmuOverlayProps) {
@@ -130,16 +121,19 @@ export function DanmuOverlay({
     }
 
     let rafId = 0;
-    const fontPx = FONT_PX[style.fontSize];
+    const fontPx = style.fontSizePx || 24;
     const lineHeight = Math.round(fontPx * 1.38);
     const maxCap = MAX_ACTIVE[style.density];
-    const baseDur = BASE_DURATION_SEC[style.speed];
+    const effectiveRate = playbackRate > 0 ? playbackRate : 1;
+    const rollingDur = style.syncPlaybackRate
+      ? style.durationSec
+      : style.durationSec * effectiveRate;
+    const staticDur = style.syncPlaybackRate ? 4.0 : 4.0 * effectiveRate;
 
     const renderFrame = () => {
       const { width, height, dpr } = sizeRef.current;
       const vTime = (videoRef.current?.currentTime || 0) + offsetSec;
 
-      // Handle backward jump not covered by seeked event
       if (vTime < lastVideoTimeRef.current - 1.2) {
         activeRef.current = [];
         nextIndexRef.current = lowerBoundTime(comments, Math.max(0, vTime - 0.5));
@@ -153,8 +147,8 @@ export function DanmuOverlay({
       ctx.textBaseline = 'top';
       ctx.globalAlpha = style.opacity;
       ctx.lineJoin = 'round';
-      ctx.lineWidth = Math.max(2.5, Math.round(fontPx * 0.14));
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+      ctx.lineWidth = style.strokeWidth;
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.88)';
 
       // Prune expired items
       activeRef.current = activeRef.current.filter((d) => {
@@ -163,8 +157,11 @@ export function DanmuOverlay({
       });
 
       const areaHeight = Math.max(lineHeight, height * style.area - 20);
-      const maxRollingLanes = Math.max(1, Math.floor(areaHeight / lineHeight));
-      const maxStaticLanes = Math.max(1, Math.min(4, Math.floor((height * 0.35) / lineHeight)));
+      const areaRollingCap = Math.max(1, Math.floor(areaHeight / lineHeight));
+      const maxRollingLanes =
+        style.rollingLines === 0 ? 0 : Math.min(style.rollingLines, areaRollingCap);
+      const maxTopLanes = style.topLines;
+      const maxBottomLanes = style.bottomLines;
 
       // Emit new comments whose timestamp reached vTime
       let idx = nextIndexRef.current;
@@ -172,14 +169,16 @@ export function DanmuOverlay({
         const c = comments[idx];
         idx++;
 
-        // Skip stale comments when jumping ahead
         if (vTime - c.time > 1.8) continue;
         if (activeRef.current.length >= maxCap) continue;
 
-        const textWidth = Math.ceil(ctx.measureText(c.text).width);
+        const isMerged = Boolean(style.showMergeCount && c.repeatCount && c.repeatCount >= 2);
+        const displayText = isMerged ? `${c.text} ×${c.repeatCount}` : c.text;
+        const textWidth = Math.ceil(ctx.measureText(displayText).width);
 
         if (c.mode === 1) {
-          const speedPx = (width + textWidth) / baseDur;
+          if (maxRollingLanes <= 0) continue;
+          const speedPx = (width + textWidth) / rollingDur;
           let chosenLane = -1;
 
           for (let lane = 0; lane < maxRollingLanes; lane++) {
@@ -205,43 +204,66 @@ export function DanmuOverlay({
           if (chosenLane >= 0) {
             activeRef.current.push({
               cid: c.cid,
-              text: c.text,
+              text: displayText,
               color: c.color,
               mode: 1,
               emitTime: c.time,
-              durationSec: baseDur,
+              durationSec: rollingDur,
               speedPxPerSec: speedPx,
               width: textWidth,
               y: 12 + chosenLane * lineHeight,
               lane: chosenLane,
+              isMerged,
             });
           }
-        } else {
-          // Top (5) or bottom (4) fixed danmu
+        } else if (c.mode === 5) {
+          if (maxTopLanes <= 0) continue;
           let chosenLane = -1;
-          for (let lane = 0; lane < maxStaticLanes; lane++) {
-            const occupied = activeRef.current.some((a) => a.mode === c.mode && a.lane === lane);
+          for (let lane = 0; lane < maxTopLanes; lane++) {
+            const occupied = activeRef.current.some((a) => a.mode === 5 && a.lane === lane);
             if (!occupied) {
               chosenLane = lane;
               break;
             }
           }
           if (chosenLane >= 0) {
-            const y =
-              c.mode === 5
-                ? 12 + chosenLane * lineHeight
-                : Math.max(12, height - 64 - (chosenLane + 1) * lineHeight);
             activeRef.current.push({
               cid: c.cid,
-              text: c.text,
+              text: displayText,
               color: c.color,
-              mode: c.mode,
+              mode: 5,
               emitTime: c.time,
-              durationSec: 4.0,
+              durationSec: staticDur,
               speedPxPerSec: 0,
               width: textWidth,
-              y,
+              y: 12 + chosenLane * lineHeight,
               lane: chosenLane,
+              isMerged,
+            });
+          }
+        } else if (c.mode === 4) {
+          if (maxBottomLanes <= 0) continue;
+          let chosenLane = -1;
+          for (let lane = 0; lane < maxBottomLanes; lane++) {
+            const occupied = activeRef.current.some((a) => a.mode === 4 && a.lane === lane);
+            if (!occupied) {
+              chosenLane = lane;
+              break;
+            }
+          }
+          if (chosenLane >= 0) {
+            activeRef.current.push({
+              cid: c.cid,
+              text: displayText,
+              color: c.color,
+              mode: 4,
+              emitTime: c.time,
+              durationSec: staticDur,
+              speedPxPerSec: 0,
+              width: textWidth,
+              y: Math.max(12, height - 68 - (chosenLane + 1) * lineHeight),
+              lane: chosenLane,
+              isMerged,
             });
           }
         }
@@ -250,14 +272,11 @@ export function DanmuOverlay({
 
       // Draw active danmu
       for (const d of activeRef.current) {
-        let x: number;
-        if (d.mode === 1) {
-          x = width - (vTime - d.emitTime) * d.speedPxPerSec;
-        } else {
-          x = (width - d.width) / 2;
+        const x = d.mode === 1 ? width - (vTime - d.emitTime) * d.speedPxPerSec : (width - d.width) / 2;
+        if (style.strokeWidth > 0) {
+          ctx.strokeText(d.text, x, d.y);
         }
-        ctx.strokeText(d.text, x, d.y);
-        ctx.fillStyle = d.color || '#ffffff';
+        ctx.fillStyle = d.isMerged && (!d.color || d.color === '#ffffff') ? '#fde68a' : d.color || '#ffffff';
         ctx.fillText(d.text, x, d.y);
       }
 
@@ -279,7 +298,7 @@ export function DanmuOverlay({
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [comments, enabled, playing, offsetSec, style, videoRef]);
+  }, [comments, enabled, playing, playbackRate, offsetSec, style, videoRef]);
 
   return (
     <canvas

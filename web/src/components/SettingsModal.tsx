@@ -15,6 +15,7 @@ import { api } from '../lib/api';
 import { saveDanmuDisplaySettings, setPreferredSourceType } from '../lib/mediaSource';
 import type {
   AudioLangPref,
+  DanmuDedupWindowSec,
   DanmuDisplaySettings,
   DanmuSourceMode,
   PreferredSourceType,
@@ -29,7 +30,11 @@ interface SettingsModalProps {
   preferences: UserPreferences;
   serverDefaults: ServerDefaults;
   danmuDisplay: DanmuDisplaySettings;
-  onSaved: (nextPrefs: UserPreferences, nextServerDefaults: ServerDefaults, nextDisplay: DanmuDisplaySettings) => void;
+  onSaved: (
+    nextPrefs: UserPreferences,
+    nextServerDefaults: ServerDefaults,
+    nextDisplay: DanmuDisplaySettings
+  ) => void;
   onClose: () => void;
 }
 
@@ -137,7 +142,7 @@ export function SettingsModal({
             <div>
               <h2 className="text-lg font-bold text-white">播放与弹幕设置</h2>
               <p className="text-xs text-slate-400">
-                账号偏好随 Emby 账号（{username}）跨设备同步，弹幕外观保存在当前设备
+                账号偏好随 Emby 账号（{username}）跨设备同步，显示轨道与样式保存在本机
               </p>
             </div>
           </div>
@@ -164,7 +169,6 @@ export function SettingsModal({
               </span>
             </div>
 
-            {/* Preferred source */}
             <div className="space-y-2">
               <div className="text-xs text-slate-400">默认片源版本（多版本共存时优先选用）</div>
               <div className="grid grid-cols-2 gap-2.5">
@@ -196,7 +200,6 @@ export function SettingsModal({
               </div>
             </div>
 
-            {/* Subtitle Language */}
             <div className="space-y-2">
               <div className="text-xs text-slate-400">默认字幕语言</div>
               <div className="flex flex-wrap gap-2">
@@ -222,7 +225,6 @@ export function SettingsModal({
               </div>
             </div>
 
-            {/* Audio Language */}
             <div className="space-y-2">
               <div className="text-xs text-slate-400">默认音轨语言（多音轨时优先匹配）</div>
               <div className="flex flex-wrap gap-2">
@@ -249,12 +251,12 @@ export function SettingsModal({
             </div>
           </section>
 
-          {/* Section 2: Danmu API Configuration */}
+          {/* Section 2: Danmu API & Content Rules */}
           <section className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold text-white">
                 <MessageSquareText className="h-4 w-4 text-emerald-400" />
-                <span>弹幕接口配置</span>
+                <span>弹幕接口与内容过滤</span>
               </div>
               <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
                 后端统一代理 · 跨设备同步
@@ -353,32 +355,105 @@ export function SettingsModal({
             )}
 
             {draftPrefs.danmuSourceMode !== 'off' && (
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <label className="flex cursor-pointer items-center gap-2.5 text-xs text-slate-200">
-                  <input
-                    type="checkbox"
-                    checked={draftPrefs.danmuEnabledByDefault}
-                    onChange={(e) =>
-                      setDraftPrefs((p) => ({ ...p, danmuEnabledByDefault: e.target.checked }))
-                    }
-                    className="h-4 w-4 rounded accent-sky-400"
-                  />
-                  <span>开始播放时默认开启弹幕显示</span>
-                </label>
+              <div className="space-y-3 border-t border-white/10 pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={draftPrefs.danmuEnabledByDefault}
+                        onChange={(e) =>
+                          setDraftPrefs((p) => ({ ...p, danmuEnabledByDefault: e.target.checked }))
+                        }
+                        className="h-4 w-4 rounded accent-sky-400"
+                      />
+                      <span>播放时默认开启弹幕</span>
+                    </label>
 
-                <button
-                  type="button"
-                  onClick={handleTestDanmu}
-                  disabled={testingDanmu}
-                  className="vc-btn-glass inline-flex h-10 items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3.5 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
-                >
-                  {testingDanmu ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Wifi className="h-3.5 w-3.5" />
-                  )}
-                  <span>{testingDanmu ? '测试中...' : '测试弹幕连接'}</span>
-                </button>
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={draftPrefs.danmuConvertToSimplified}
+                        onChange={(e) =>
+                          setDraftPrefs((p) => ({
+                            ...p,
+                            danmuConvertToSimplified: e.target.checked,
+                          }))
+                        }
+                        className="h-4 w-4 rounded accent-sky-400"
+                      />
+                      <span>繁体自动转简体</span>
+                    </label>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleTestDanmu}
+                    disabled={testingDanmu}
+                    className="vc-btn-glass inline-flex h-10 items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3.5 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                  >
+                    {testingDanmu ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Wifi className="h-3.5 w-3.5" />
+                    )}
+                    <span>{testingDanmu ? '测试中...' : '测试弹幕连接'}</span>
+                  </button>
+                </div>
+
+                {/* Dedup + Window + Block keywords */}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={draftPrefs.danmuDedup}
+                          onChange={(e) =>
+                            setDraftPrefs((p) => ({ ...p, danmuDedup: e.target.checked }))
+                          }
+                          className="h-4 w-4 rounded accent-sky-400"
+                        />
+                        <span>相似弹幕去重合并</span>
+                      </label>
+                    </div>
+                    {draftPrefs.danmuDedup && (
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {([5, 10, 20] as DanmuDedupWindowSec[]).map((sec) => (
+                          <button
+                            key={sec}
+                            type="button"
+                            onClick={() =>
+                              setDraftPrefs((p) => ({ ...p, danmuDedupWindowSec: sec }))
+                            }
+                            className={`h-8 rounded-lg text-[11px] font-medium ${
+                              draftPrefs.danmuDedupWindowSec === sec
+                                ? 'bg-sky-500 font-bold text-slate-950'
+                                : 'bg-black/30 text-slate-300 hover:bg-white/10'
+                            }`}
+                          >
+                            {sec}秒内合并
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs text-slate-400">
+                      弹幕屏蔽词（逗号分隔）
+                    </label>
+                    <input
+                      type="text"
+                      value={draftPrefs.danmuBlockKeywords}
+                      onChange={(e) =>
+                        setDraftPrefs((p) => ({ ...p, danmuBlockKeywords: e.target.value }))
+                      }
+                      placeholder="例如：剧透, 广告, 某弹幕词"
+                      className="h-9 w-full rounded-xl border border-white/15 bg-black/40 px-3 text-xs text-white placeholder-slate-500 outline-none focus:border-sky-400"
+                    />
+                  </div>
+                </div>
               </div>
             )}
 
@@ -405,30 +480,180 @@ export function SettingsModal({
             )}
           </section>
 
-          {/* Section 3: Local Device Danmu Display Style */}
+          {/* Section 3: Local Device Danmu Track & Display Style */}
           <section className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold text-white">
                 <Sparkles className="h-4 w-4 text-amber-400" />
-                <span>本机弹幕样式</span>
+                <span>本机弹幕轨道与样式</span>
               </div>
               <span className="rounded-md bg-white/10 px-2 py-0.5 text-[11px] text-slate-300">
                 当前设备独立保存
               </span>
             </div>
 
+            {/* Line limits */}
+            <div className="space-y-3">
+              <div>
+                <div className="mb-1.5 text-xs text-slate-400">滚动弹幕最大行数</div>
+                <div className="grid grid-cols-7 gap-1.5">
+                  {(
+                    [
+                      { v: 0, l: '关闭' },
+                      { v: 2, l: '2行' },
+                      { v: 4, l: '4行' },
+                      { v: 6, l: '6行' },
+                      { v: 8, l: '8行' },
+                      { v: 10, l: '10行' },
+                      { v: 99, l: '不限' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      onClick={() => setDraftDisplay((d) => ({ ...d, rollingLines: opt.v }))}
+                      className={`h-9 rounded-lg text-xs font-medium ${
+                        draftDisplay.rollingLines === opt.v
+                          ? 'bg-sky-500 font-bold text-slate-950'
+                          : 'bg-black/30 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {opt.l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1.5 text-xs text-slate-400">上方固定弹幕行数</div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {([0, 1, 2, 3, 4] as const).map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setDraftDisplay((d) => ({ ...d, topLines: n }))}
+                        className={`h-9 rounded-lg text-xs font-medium ${
+                          draftDisplay.topLines === n
+                            ? 'bg-sky-500 font-bold text-slate-950'
+                            : 'bg-black/30 text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        {n === 0 ? '关闭' : `${n}行`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1.5 text-xs text-slate-400">下方固定弹幕行数（防遮字幕）</div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {([0, 1, 2, 3] as const).map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setDraftDisplay((d) => ({ ...d, bottomLines: n }))}
+                        className={`h-9 rounded-lg text-xs font-medium ${
+                          draftDisplay.bottomLines === n
+                            ? 'bg-sky-500 font-bold text-slate-950'
+                            : 'bg-black/30 text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        {n === 0 ? '关闭' : `${n}行`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <div className="mb-1.5 text-xs text-slate-400">不透明度</div>
+                <div className="mb-1.5 text-xs text-slate-400">最大显示区域上限</div>
                 <div className="grid grid-cols-4 gap-1.5">
-                  {([0.5, 0.75, 0.9, 1] as const).map((val) => (
+                  {(
+                    [
+                      { value: 0.25, label: '25%' },
+                      { value: 0.5, label: '50%' },
+                      { value: 0.75, label: '75%' },
+                      { value: 1, label: '全屏' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setDraftDisplay((d) => ({ ...d, area: opt.value }))}
+                      className={`h-9 rounded-lg text-xs font-medium ${
+                        draftDisplay.area === opt.value
+                          ? 'bg-sky-500 font-bold text-slate-950'
+                          : 'bg-black/30 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 text-xs text-slate-400">弹幕字号</div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {([16, 20, 24, 28, 32] as const).map((px) => (
+                    <button
+                      key={px}
+                      type="button"
+                      onClick={() => setDraftDisplay((d) => ({ ...d, fontSizePx: px }))}
+                      className={`h-9 rounded-lg text-xs font-medium ${
+                        draftDisplay.fontSizePx === px
+                          ? 'bg-sky-500 font-bold text-slate-950'
+                          : 'bg-black/30 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {px}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 text-xs text-slate-400">滚动速度（划过屏幕耗时）</div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {(
+                    [
+                      { value: 13, label: '极慢' },
+                      { value: 10.5, label: '较慢' },
+                      { value: 8.5, label: '适中' },
+                      { value: 6.5, label: '较快' },
+                      { value: 4.5, label: '极快' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setDraftDisplay((d) => ({ ...d, durationSec: opt.value }))}
+                      className={`h-9 rounded-lg text-xs font-medium ${
+                        draftDisplay.durationSec === opt.value
+                          ? 'bg-sky-500 font-bold text-slate-950'
+                          : 'bg-black/30 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 text-xs text-slate-400">不透明度</div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {([0.3, 0.5, 0.7, 0.85, 1] as const).map((val) => (
                     <button
                       key={val}
                       type="button"
                       onClick={() => setDraftDisplay((d) => ({ ...d, opacity: val }))}
                       className={`h-9 rounded-lg text-xs font-medium ${
                         draftDisplay.opacity === val
-                          ? 'bg-sky-500 text-slate-950 font-bold'
+                          ? 'bg-sky-500 font-bold text-slate-950'
                           : 'bg-black/30 text-slate-300 hover:bg-white/10'
                       }`}
                     >
@@ -439,22 +664,23 @@ export function SettingsModal({
               </div>
 
               <div>
-                <div className="mb-1.5 text-xs text-slate-400">弹幕字号</div>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="mb-1.5 text-xs text-slate-400">文字描边</div>
+                <div className="grid grid-cols-4 gap-1.5">
                   {(
                     [
-                      { value: 'sm', label: '小' },
-                      { value: 'md', label: '中' },
-                      { value: 'lg', label: '大' },
+                      { value: 0, label: '无' },
+                      { value: 1.5, label: '细' },
+                      { value: 3, label: '标准' },
+                      { value: 4.5, label: '粗' },
                     ] as const
                   ).map((opt) => (
                     <button
                       key={opt.value}
                       type="button"
-                      onClick={() => setDraftDisplay((d) => ({ ...d, fontSize: opt.value }))}
+                      onClick={() => setDraftDisplay((d) => ({ ...d, strokeWidth: opt.value }))}
                       className={`h-9 rounded-lg text-xs font-medium ${
-                        draftDisplay.fontSize === opt.value
-                          ? 'bg-sky-500 text-slate-950 font-bold'
+                        draftDisplay.strokeWidth === opt.value
+                          ? 'bg-sky-500 font-bold text-slate-950'
                           : 'bg-black/30 text-slate-300 hover:bg-white/10'
                       }`}
                     >
@@ -465,65 +691,13 @@ export function SettingsModal({
               </div>
 
               <div>
-                <div className="mb-1.5 text-xs text-slate-400">显示区域</div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      { value: 0.25, label: '顶部 25%' },
-                      { value: 0.5, label: '顶部 50%' },
-                      { value: 1, label: '全屏' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setDraftDisplay((d) => ({ ...d, area: opt.value }))}
-                      className={`h-9 rounded-lg text-xs font-medium ${
-                        draftDisplay.area === opt.value
-                          ? 'bg-sky-500 text-slate-950 font-bold'
-                          : 'bg-black/30 text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1.5 text-xs text-slate-400">滚动速度与密度</div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      { value: 'slow', label: '慢速' },
-                      { value: 'normal', label: '适中' },
-                      { value: 'fast', label: '快速' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setDraftDisplay((d) => ({ ...d, speed: opt.value }))}
-                      className={`h-9 rounded-lg text-xs font-medium ${
-                        draftDisplay.speed === opt.value
-                          ? 'bg-sky-500 text-slate-950 font-bold'
-                          : 'bg-black/30 text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="sm:col-span-2">
                 <div className="mb-1.5 text-xs text-slate-400">同屏弹幕密度</div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      { value: 'low', label: '简洁（车机推荐）' },
+                      { value: 'low', label: '简洁' },
                       { value: 'normal', label: '标准' },
-                      { value: 'full', label: '完整' },
+                      { value: 'full', label: '海量' },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -532,7 +706,7 @@ export function SettingsModal({
                       onClick={() => setDraftDisplay((d) => ({ ...d, density: opt.value }))}
                       className={`h-9 rounded-lg text-xs font-medium ${
                         draftDisplay.density === opt.value
-                          ? 'bg-sky-500 text-slate-950 font-bold'
+                          ? 'bg-sky-500 font-bold text-slate-950'
                           : 'bg-black/30 text-slate-300 hover:bg-white/10'
                       }`}
                     >
@@ -541,6 +715,32 @@ export function SettingsModal({
                   ))}
                 </div>
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-5 border-t border-white/10 pt-3">
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={draftDisplay.syncPlaybackRate}
+                  onChange={(e) =>
+                    setDraftDisplay((d) => ({ ...d, syncPlaybackRate: e.target.checked }))
+                  }
+                  className="h-4 w-4 rounded accent-sky-400"
+                />
+                <span>弹幕速度跟随视频倍速</span>
+              </label>
+
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={draftDisplay.showMergeCount}
+                  onChange={(e) =>
+                    setDraftDisplay((d) => ({ ...d, showMergeCount: e.target.checked }))
+                  }
+                  className="h-4 w-4 rounded accent-sky-400"
+                />
+                <span>合并去重后显示 ×N 次数标记</span>
+              </label>
             </div>
           </section>
         </div>

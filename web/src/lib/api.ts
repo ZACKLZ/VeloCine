@@ -203,8 +203,10 @@ export const api = {
     return apiFetch<DanmuMatchResult>(`/api/danmu/auto?${qs}`);
   },
 
-  getDanmuComments: (episodeId: number | string) =>
-    apiFetch<{ episodeId: string; count: number; cached: boolean; comments: DanmuComment[] }>(
-      `/api/danmu/comments/${encodeURIComponent(String(episodeId))}`
-    ),
+  getDanmuComments: (episodeId: number | string, simplified?: boolean) => {
+    const qs = simplified === undefined ? '' : `?simplified=${simplified ? '1' : '0'}`;
+    return apiFetch<{ episodeId: string; count: number; cached: boolean; comments: DanmuComment[] }>(
+      `/api/danmu/comments/${encodeURIComponent(String(episodeId))}${qs}`
+    );
+  },
 };

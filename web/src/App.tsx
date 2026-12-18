@@ -197,6 +197,7 @@ export function App() {
               serverDefaults={serverDefaults}
               danmuDisplay={danmuDisplay}
               onDanmuDisplayChange={setDanmuDisplay}
+              onPreferencesUpdated={setPreferences}
               onSelectEpisode={(ep) =>
                 setPlayerState((prev) =>
                   prev

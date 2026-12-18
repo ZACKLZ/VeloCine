@@ -1,8 +1,15 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Converter } from 'opencc-js';
 import { config } from './config.js';
 import type { UserPreferences } from './userPrefs.js';
+
+let t2sConverter: ((text: string) => string) | null = null;
+function toSimplified(text: string): string {
+  const conv = t2sConverter ?? (t2sConverter = Converter({ from: 't', to: 'cn' }));
+  return conv(text);
+}
 
 export interface DanmuTarget {
   configured: boolean;
@@ -321,12 +328,18 @@ function intToHexColor(raw: string | undefined): string {
   return `#${Math.floor(num).toString(16).padStart(6, '0')}`;
 }
 
-function normalizeDanmuComments(rawComments: any[]): DanmuComment[] {
+function normalizeDanmuComments(
+  rawComments: any[],
+  convertToSimplified: boolean
+): DanmuComment[] {
   const parsed: DanmuComment[] = [];
   for (let i = 0; i < rawComments.length; i++) {
     const item = rawComments[i];
-    const text = String(item?.m || '').trim();
+    let text = String(item?.m || '').trim();
     if (!text) continue;
+    if (convertToSimplified) {
+      text = toSimplified(text);
+    }
 
     const parts = String(item?.p || '').split(',');
     const timeVal = Number(parts[0] ?? item?.t ?? 0);
@@ -361,17 +374,20 @@ function normalizeDanmuComments(rawComments: any[]): DanmuComment[] {
 
 export async function fetchDanmuComments(
   target: { baseUrl: string; token?: string },
-  episodeId: string
+  episodeId: string,
+  options?: { convertToSimplified?: boolean }
 ): Promise<{
   episodeId: string;
   count: number;
   cached: boolean;
   comments: DanmuComment[];
 }> {
+  const convertToSimplified = options?.convertToSimplified !== false;
+  const chConvert = convertToSimplified ? 1 : 0;
   const cleanEpisodeId = episodeId.trim();
   const cacheKey = crypto
     .createHash('sha1')
-    .update(`${target.baseUrl}::${cleanEpisodeId}`)
+    .update(`${target.baseUrl}::${cleanEpisodeId}::cc${chConvert}`)
     .digest('hex');
   const cachePath = path.join(config.danmuCacheDir, `${cacheKey}.json`);
 
@@ -398,10 +414,13 @@ export async function fetchDanmuComments(
   const url = buildDanmuUrl(
     target.baseUrl,
     target.token,
-    `/api/v2/comment/${encodeURIComponent(cleanEpisodeId)}?withRelated=true&chConvert=1`
+    `/api/v2/comment/${encodeURIComponent(cleanEpisodeId)}?withRelated=true&chConvert=${chConvert}`
   );
   const data = await fetchDanmuJson<{ comments?: any[] }>(url, 15_000);
-  const comments = normalizeDanmuComments(Array.isArray(data.comments) ? data.comments : []);
+  const comments = normalizeDanmuComments(
+    Array.isArray(data.comments) ? data.comments : [],
+    convertToSimplified
+  );
 
   try {
     const payload: CommentCacheFile = {
@@ -436,7 +455,7 @@ export async function testDanmuConnection(
   const testUrl = buildDanmuUrl(cleanBase, token, '/api/v2/search/anime?keyword=test');
   const t0 = performance.now();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 6000);
+  const timer = setTimeout(() => controller.abort(), 15_000);
 
   try {
     let res = await fetch(testUrl, {

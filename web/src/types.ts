@@ -178,6 +178,7 @@ export type PreferredSourceType = 'strm' | 'local';
 export type SubtitleLangPref = 'zh' | 'zh_en' | 'en' | 'ja' | 'default' | 'off';
 export type AudioLangPref = 'default' | 'zh' | 'en' | 'ja' | 'ko';
 export type DanmuSourceMode = 'server' | 'custom' | 'off';
+export type DanmuDedupWindowSec = 5 | 10 | 20;
 
 export interface UserPreferences {
   preferredSourceType: PreferredSourceType;
@@ -187,6 +188,10 @@ export interface UserPreferences {
   customDanmuApiUrl: string;
   customDanmuApiToken: string;
   danmuEnabledByDefault: boolean;
+  danmuConvertToSimplified: boolean;
+  danmuDedup: boolean;
+  danmuDedupWindowSec: DanmuDedupWindowSec;
+  danmuBlockKeywords: string;
 }
 
 export interface ServerDefaults {
@@ -194,11 +199,17 @@ export interface ServerDefaults {
 }
 
 export interface DanmuDisplaySettings {
-  opacity: 0.5 | 0.75 | 0.9 | 1;
-  fontSize: 'sm' | 'md' | 'lg';
-  area: 0.25 | 0.5 | 1;
-  speed: 'slow' | 'normal' | 'fast';
+  rollingLines: 0 | 2 | 4 | 6 | 8 | 10 | 99;
+  topLines: 0 | 1 | 2 | 3 | 4;
+  bottomLines: 0 | 1 | 2 | 3;
+  area: 0.25 | 0.5 | 0.75 | 1;
+  durationSec: 13 | 10.5 | 8.5 | 6.5 | 4.5;
+  syncPlaybackRate: boolean;
+  fontSizePx: 16 | 20 | 24 | 28 | 32;
+  opacity: 0.3 | 0.5 | 0.7 | 0.85 | 1;
+  strokeWidth: 0 | 1.5 | 3 | 4.5;
   density: 'low' | 'normal' | 'full';
+  showMergeCount: boolean;
 }
 
 export interface DanmuEpisode {
@@ -219,6 +230,7 @@ export interface DanmuComment {
   mode: 1 | 4 | 5;
   color: string;
   text: string;
+  repeatCount?: number;
 }
 
 export interface DanmuMatchResult {
