@@ -1,6 +1,8 @@
 services:
   velocine:
-    build: .
+    image: ghcr.io/zacklz/velocine:latest
+    # 如需本地源码构建，注释上方 image 并取消下方注释：
+    # build: .
     container_name: VeloCine
     restart: unless-stopped
     ports:

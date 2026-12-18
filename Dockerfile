@@ -1,10 +1,10 @@
 FROM node:22-alpine AS builder
 WORKDIR /app
 
-COPY package.json ./
+COPY package.json package-lock.json ./
 COPY server/package.json ./server/
 COPY web/package.json ./web/
-RUN npm install
+RUN npm ci
 
 COPY server ./server
 COPY web ./web

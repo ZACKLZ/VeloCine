@@ -34,12 +34,12 @@
 cp docker-compose.example.yaml docker-compose.yaml
 ```
 
-2. 编辑 `docker-compose.yaml`：
+2. 编辑 `docker-compose.yaml`（默认使用 GitHub Container Registry 官方镜像 `ghcr.io/zacklz/velocine:latest`，支持 `amd64` / `arm64`）：
 
 ```yaml
 services:
   velocine:
-    build: .
+    image: ghcr.io/zacklz/velocine:latest
     container_name: VeloCine
     restart: unless-stopped
     ports:
@@ -56,10 +56,10 @@ services:
       - DATA_DIR=/app/data
 ```
 
-3. 构建并启动：
+3. 拉取镜像并启动（如需从源码自行构建，可改为 `build: .` 后执行 `docker compose up -d --build`）：
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
 启动后访问 `http://<你的服务器IP>:18200` 即可使用（若通过反向代理对公网开放，播放大流量视频流时建议留意反代 TLS 吞吐性能）。
