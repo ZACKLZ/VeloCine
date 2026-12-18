@@ -26,6 +26,7 @@ import { DanmuOverlay } from './DanmuOverlay';
 import { api, formatSeconds } from '../lib/api';
 import {
   formatMediaSourceMeta,
+  isBrowserCompatibleAudioCodec,
   pickCompatibleAudioForRemux,
   pickDefaultMediaSource,
   pickPreferredAudio,
@@ -254,10 +255,15 @@ export function PlayerOverlay({
         setSource(first);
         setPlaySessionId(res.playSessionId);
         if (first) {
+          const prefAudio = pickPreferredAudio(
+            first.audioStreams,
+            first.defaultAudioStreamIndex,
+            preferences.defaultAudioLang
+          );
           setSelectedAudioIdx(
-            pickPreferredAudio(
+            pickCompatibleAudioForRemux(
               first.audioStreams,
-              first.defaultAudioStreamIndex,
+              prefAudio,
               preferences.defaultAudioLang
             )
           );
@@ -404,21 +410,12 @@ export function PlayerOverlay({
     video.load();
 
     // HLS Compatible Modes
-    const effectiveAudioIdx =
-      mode === 'remux'
-        ? pickCompatibleAudioForRemux(
-            source.audioStreams,
-            selectedAudioIdx,
-            preferences.defaultAudioLang
-          )
-        : selectedAudioIdx;
-
     const qs = new URLSearchParams({
       mediaSourceId: source.id,
       mode,
     });
-    if (effectiveAudioIdx !== undefined) {
-      qs.set('audioStreamIndex', String(effectiveAudioIdx));
+    if (selectedAudioIdx !== undefined) {
+      qs.set('audioStreamIndex', String(selectedAudioIdx));
     }
     if (burnSubIdx !== null) {
       qs.set('burnSubtitleIndex', String(burnSubIdx));
@@ -628,10 +625,15 @@ export function PlayerOverlay({
       seekOnReadyRef.current = v.currentTime;
     }
     setSource(nextSrc);
+    const prefAudio = pickPreferredAudio(
+      nextSrc.audioStreams,
+      nextSrc.defaultAudioStreamIndex,
+      preferences.defaultAudioLang
+    );
     setSelectedAudioIdx(
-      pickPreferredAudio(
+      pickCompatibleAudioForRemux(
         nextSrc.audioStreams,
-        nextSrc.defaultAudioStreamIndex,
+        prefAudio,
         preferences.defaultAudioLang
       )
     );
@@ -1938,31 +1940,61 @@ export function PlayerOverlay({
 
           {drawer === 'audio' && (
             <div className="space-y-2">
-              {source?.audioStreams.map((a) => (
-                <button
-                  key={a.index}
-                  type="button"
-                  onClick={() => {
-                    setSelectedAudioIdx(a.index);
-                    if (mode === 'direct') {
-                      switchModePreserveTime('remux', burnSubIdx);
-                    } else {
-                      switchModePreserveTime(mode, burnSubIdx);
-                    }
-                  }}
-                  className={`flex w-full flex-col rounded-xl px-3.5 py-2.5 text-left text-xs ${
-                    selectedAudioIdx === a.index
-                      ? 'bg-sky-500/25 text-sky-200 font-semibold'
-                      : 'bg-white/5 text-slate-300 hover:bg-white/10'
-                  }`}
-                >
-                  <span>{a.displayTitle || `音轨 #${a.index}`}</span>
-                  <span className="mt-0.5 text-[11px] text-slate-400">
-                    {a.codec.toUpperCase()} · {a.channels || 2} 声道
-                    {mode === 'direct' ? ' (切音轨将切换为「原画 · 仅转音频」模式)' : ''}
-                  </span>
-                </button>
-              ))}
+              {source?.audioStreams.map((a) => {
+                const isSelected = selectedAudioIdx === a.index;
+                const isCompat = isBrowserCompatibleAudioCodec(a.codec);
+                return (
+                  <button
+                    key={a.index}
+                    type="button"
+                    onClick={() => {
+                      if (isSelected && mode === 'direct') {
+                        setDrawer('none');
+                        return;
+                      }
+                      setSelectedAudioIdx(a.index);
+                      if (mode === 'direct') {
+                        switchModePreserveTime('remux', burnSubIdx);
+                      } else {
+                        switchModePreserveTime(mode, burnSubIdx);
+                      }
+                    }}
+                    className={`flex w-full flex-col gap-1 rounded-xl px-3.5 py-2.5 text-left text-xs transition ${
+                      isSelected
+                        ? 'bg-sky-500/25 text-sky-200 font-semibold border border-sky-400/40'
+                        : 'bg-white/5 text-slate-300 hover:bg-white/10 border border-transparent'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="line-clamp-1">{a.displayTitle || `音轨 #${a.index}`}</span>
+                      {isSelected && (
+                        <span className="shrink-0 rounded bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                          当前
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                      <span>
+                        {a.codec.toUpperCase()} · {a.channels || 2} 声道
+                      </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] ${
+                          isCompat
+                            ? 'bg-emerald-500/15 text-emerald-300'
+                            : 'bg-amber-500/15 text-amber-300'
+                        }`}
+                      >
+                        {isCompat ? '原生支持' : '直链可能无声'}
+                      </span>
+                    </div>
+                    {!isSelected && mode === 'direct' && (
+                      <div className="text-[10px] text-slate-400">
+                        点击将切换为「原画 · 仅转音频」并切轨
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           )}
 
