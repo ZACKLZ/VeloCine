@@ -111,7 +111,7 @@ export async function proxyLocalFileStream(
   session: UserSession,
   itemId: string,
   mediaSourceId: string
-): Promise<void> {
+): Promise<FastifyReply> {
   const qs = new URLSearchParams({
     static: 'true',
     MediaSourceId: mediaSourceId,
@@ -126,23 +126,57 @@ export async function proxyLocalFileStream(
     headers.Range = String(req.headers.range);
   }
 
-  const upstream = await fetch(targetUrl, {
-    method: 'GET',
-    headers,
-  });
+  const controller = new AbortController();
+  const onClientClose = () => {
+    if (!reply.raw.writableEnded) {
+      controller.abort();
+    }
+  };
+  req.raw.on('close', onClientClose);
 
-  reply.code(upstream.status);
-  for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
-    const val = upstream.headers.get(name);
-    if (val) reply.header(name, val);
+  try {
+    const upstream = await fetch(targetUrl, {
+      method: 'GET',
+      headers,
+      signal: controller.signal,
+    });
+
+    reply.code(upstream.status);
+    for (const name of [
+      'content-type',
+      'content-length',
+      'content-range',
+      'accept-ranges',
+      'etag',
+      'last-modified',
+    ]) {
+      const val = upstream.headers.get(name);
+      if (val) reply.header(name, val);
+    }
+    reply.header('Cache-Control', 'no-store');
+
+    if (!upstream.body) {
+      req.raw.off('close', onClientClose);
+      return reply.send();
+    }
+
+    const nodeStream = Readable.fromWeb(upstream.body as any);
+    const cleanup = () => {
+      req.raw.off('close', onClientClose);
+    };
+    nodeStream.once('end', cleanup);
+    nodeStream.once('close', cleanup);
+    nodeStream.once('error', () => {
+      cleanup();
+      controller.abort();
+    });
+
+    return reply.send(nodeStream);
+  } catch (err) {
+    req.raw.off('close', onClientClose);
+    if ((err as { name?: string })?.name === 'AbortError' || controller.signal.aborted) {
+      return reply;
+    }
+    throw err;
   }
-  reply.header('Cache-Control', 'no-store');
-
-  if (!upstream.body) {
-    reply.send();
-    return;
-  }
-
-  const nodeStream = Readable.fromWeb(upstream.body as any);
-  reply.send(nodeStream);
 }

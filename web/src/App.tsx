@@ -27,6 +27,7 @@ export function App() {
   const [playerState, setPlayerState] = useState<{
     item: EmbyItem;
     mode: PlayerMode;
+    mediaSourceId?: string;
     startTicks?: number;
     episodes?: EmbyItem[];
   } | null>(null);
@@ -150,6 +151,7 @@ export function App() {
             <PlayerOverlay
               item={playerState.item}
               initialMode={playerState.mode}
+              initialMediaSourceId={playerState.mediaSourceId}
               startTicks={playerState.startTicks}
               episodes={playerState.episodes}
               onSelectEpisode={(ep) =>
@@ -158,6 +160,7 @@ export function App() {
                     ? {
                         ...prev,
                         item: ep,
+                        mediaSourceId: undefined,
                         startTicks: ep.UserData?.PlaybackPositionTicks || 0,
                       }
                     : null

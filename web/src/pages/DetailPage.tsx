@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Cpu,
   Film,
+  Layers,
   Play,
   RotateCcw,
   Star,
@@ -11,6 +12,11 @@ import {
 import { CompatDialog } from '../components/CompatDialog';
 import { HorizontalRow } from '../components/HorizontalRow';
 import { api, formatTicks, getEmbyImageUrl } from '../lib/api';
+import {
+  formatMediaSourceMeta,
+  pickDefaultMediaSource,
+  setPreferredSourceType,
+} from '../lib/mediaSource';
 import { evaluateMediaCompatibility } from '../lib/probe';
 import type {
   ClientProbeResult,
@@ -26,6 +32,7 @@ interface DetailPageProps {
   onPlay: (params: {
     item: EmbyItem;
     mode: PlayerMode;
+    mediaSourceId?: string;
     startTicks?: number;
     episodes?: EmbyItem[];
   }) => void;
@@ -37,16 +44,23 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
   const [episodes, setEpisodes] = useState<EmbyItem[]>([]);
   const [activeEpisode, setActiveEpisode] = useState<EmbyItem | null>(null);
-  const [mediaSource, setMediaSource] = useState<MediaSource | null>(null);
+  const [mediaSources, setMediaSources] = useState<MediaSource[]>([]);
+  const [selectedSourceId, setSelectedSourceId] = useState<string>('');
   const [logoFailed, setLogoFailed] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [pendingPlay, setPendingPlay] = useState<{
     target: EmbyItem;
+    mediaSourceId?: string;
     startTicks: number;
     assessment: CompatibilityAssessment;
   } | null>(null);
+
+  const mediaSource = useMemo(
+    () => pickDefaultMediaSource(mediaSources, selectedSourceId),
+    [mediaSources, selectedSourceId]
+  );
 
   useEffect(() => {
     let active = true;
@@ -54,7 +68,8 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
     setSeasons([]);
     setEpisodes([]);
     setActiveEpisode(null);
-    setMediaSource(null);
+    setMediaSources([]);
+    setSelectedSourceId('');
     setLogoFailed(false);
     setPosterFailed(false);
 
@@ -74,7 +89,9 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
         } else {
           const pb = await api.getPlaybackInfo(detail.Id);
           if (!active) return;
-          setMediaSource(pb.mediaSources[0] || null);
+          setMediaSources(pb.mediaSources);
+          const def = pickDefaultMediaSource(pb.mediaSources);
+          setSelectedSourceId(def?.id || '');
         }
       })
       .finally(() => {
@@ -109,7 +126,10 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
     api
       .getPlaybackInfo(activeEpisode.Id)
       .then((pb) => {
-        if (active) setMediaSource(pb.mediaSources[0] || null);
+        if (!active) return;
+        setMediaSources(pb.mediaSources);
+        const def = pickDefaultMediaSource(pb.mediaSources);
+        setSelectedSourceId(def?.id || '');
       })
       .catch(() => {});
     return () => {
@@ -122,11 +142,17 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
     [mediaSource, probe]
   );
 
-  const handleStartPlay = async (target: EmbyItem, resumeTicks = 0, forcedMode?: PlayerMode) => {
+  const handleStartPlay = async (
+    target: EmbyItem,
+    resumeTicks = 0,
+    forcedMode?: PlayerMode,
+    forcedSourceId?: string
+  ) => {
     if (forcedMode) {
       onPlay({
         item: target,
         mode: forcedMode,
+        mediaSourceId: forcedSourceId || mediaSource?.id,
         startTicks: resumeTicks,
         episodes: episodes.length > 0 ? episodes : undefined,
       });
@@ -137,7 +163,7 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
     if (!src || (activeEpisode && target.Id !== activeEpisode.Id && item?.Type === 'Series')) {
       try {
         const pb = await api.getPlaybackInfo(target.Id);
-        src = pb.mediaSources[0] || null;
+        src = pickDefaultMediaSource(pb.mediaSources, forcedSourceId);
       } catch {
         // ignore and proceed
       }
@@ -145,13 +171,19 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
 
     const evalRes = evaluateMediaCompatibility(src, probe);
     if (!evalRes.compatible) {
-      setPendingPlay({ target, startTicks: resumeTicks, assessment: evalRes });
+      setPendingPlay({
+        target,
+        mediaSourceId: src?.id,
+        startTicks: resumeTicks,
+        assessment: evalRes,
+      });
       return;
     }
 
     onPlay({
       item: target,
       mode: 'direct',
+      mediaSourceId: src?.id,
       startTicks: resumeTicks,
       episodes: episodes.length > 0 ? episodes : undefined,
     });
@@ -256,6 +288,51 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
               <p className="max-w-3xl text-sm leading-relaxed text-slate-200/90 line-clamp-4">
                 {item.Overview}
               </p>
+            )}
+
+            {/* Multi-version Switcher (Local vs STRM) */}
+            {mediaSources.length > 1 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+                  <Layers className="h-3.5 w-3.5 text-sky-400" />
+                  <span>版本切换 ({mediaSources.length} 个片源)</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {mediaSources.map((src) => {
+                    const meta = formatMediaSourceMeta(src);
+                    const isSelected = mediaSource?.id === src.id;
+                    return (
+                      <button
+                        key={src.id}
+                        type="button"
+                        title={src.name}
+                        onClick={() => {
+                          setSelectedSourceId(src.id);
+                          setPreferredSourceType(src.isStrm ? 'strm' : 'local');
+                        }}
+                        className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs transition ${
+                          isSelected
+                            ? 'border-sky-400 bg-sky-500/20 text-white shadow-sm shadow-sky-500/20'
+                            : 'border-white/10 bg-black/45 text-slate-300 hover:border-white/25 hover:bg-white/10'
+                        }`}
+                      >
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
+                            src.isStrm
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-indigo-500/20 text-indigo-300'
+                          }`}
+                        >
+                          {meta.sourceTypeLabel}
+                        </span>
+                        <span className="font-medium">
+                          {meta.summaryLine || src.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
 
             {/* MediaInfo & Compatibility Badge */}
@@ -486,15 +563,17 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
           onCancel={() => setPendingPlay(null)}
           onSwitchMode={(chosenMode) => {
             const target = pendingPlay.target;
+            const sourceId = pendingPlay.mediaSourceId;
             const ticks = pendingPlay.startTicks;
             setPendingPlay(null);
-            handleStartPlay(target, ticks, chosenMode);
+            handleStartPlay(target, ticks, chosenMode, sourceId);
           }}
           onForceDirect={() => {
             const target = pendingPlay.target;
+            const sourceId = pendingPlay.mediaSourceId;
             const ticks = pendingPlay.startTicks;
             setPendingPlay(null);
-            handleStartPlay(target, ticks, 'direct');
+            handleStartPlay(target, ticks, 'direct', sourceId);
           }}
         />
       )}

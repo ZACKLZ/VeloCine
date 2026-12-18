@@ -7,6 +7,7 @@ import {
   Captions,
   Cpu,
   Gauge,
+  Layers,
   ListVideo,
   Maximize,
   Minimize,
@@ -19,12 +20,18 @@ import {
   X,
 } from 'lucide-react';
 import { api, formatSeconds } from '../lib/api';
+import {
+  formatMediaSourceMeta,
+  pickDefaultMediaSource,
+  setPreferredSourceType,
+} from '../lib/mediaSource';
 import { findActiveCues, parseVtt, type VttCue } from '../lib/vtt';
 import type { EmbyItem, EmbyStream, MediaSource, PlayerMode } from '../types';
 
 interface PlayerOverlayProps {
   item: EmbyItem;
   initialMode: PlayerMode;
+  initialMediaSourceId?: string;
   startTicks?: number;
   episodes?: EmbyItem[];
   onSelectEpisode?: (ep: EmbyItem) => void;
@@ -60,7 +67,19 @@ const MODE_META: Record<PlayerMode, { label: string; short: string; color: strin
   },
 };
 
-type DrawerKind = 'none' | 'mode' | 'subtitles' | 'audio' | 'episodes';
+type DrawerKind = 'none' | 'mode' | 'version' | 'subtitles' | 'audio' | 'episodes';
+
+function describeMediaError(err: MediaError | null): string {
+  if (!err) return '未知媒体错误';
+  const codeMap: Record<number, string> = {
+    1: 'MEDIA_ERR_ABORTED (加载被中止)',
+    2: 'MEDIA_ERR_NETWORK (网络/流读取中断)',
+    3: 'MEDIA_ERR_DECODE (解码或封装解析失败)',
+    4: 'MEDIA_ERR_SRC_NOT_SUPPORTED (格式/编码不支持或流无响应)',
+  };
+  const label = codeMap[err.code] || `CODE_${err.code}`;
+  return err.message ? `${label}: ${err.message}` : label;
+}
 
 function pickBestTextSubtitle(subs: EmbyStream[]): number | null {
   const textSubs = subs.filter((s) => !s.isGraphical);
@@ -75,6 +94,7 @@ function pickBestTextSubtitle(subs: EmbyStream[]): number | null {
 export function PlayerOverlay({
   item,
   initialMode,
+  initialMediaSourceId,
   startTicks = 0,
   episodes = [],
   onSelectEpisode,
@@ -88,6 +108,7 @@ export function PlayerOverlay({
   const hideTimerRef = useRef<number | null>(null);
 
   const [loadingInfo, setLoadingInfo] = useState(true);
+  const [mediaSources, setMediaSources] = useState<MediaSource[]>([]);
   const [source, setSource] = useState<MediaSource | null>(null);
   const [playSessionId, setPlaySessionId] = useState('');
   const [mode, setMode] = useState<PlayerMode>(initialMode);
@@ -106,6 +127,9 @@ export function PlayerOverlay({
   const [showStats, setShowStats] = useState(false);
   const [drawer, setDrawer] = useState<DrawerKind>('none');
   const [videoError, setVideoError] = useState<string | null>(null);
+  const [videoErrorDetail, setVideoErrorDetail] = useState<string | null>(null);
+  const videoErrorRef = useRef<string | null>(null);
+  videoErrorRef.current = videoError;
 
   // Subtitle rendering states
   const [vttCues, setVttCues] = useState<VttCue[]>([]);
@@ -137,11 +161,21 @@ export function PlayerOverlay({
     }, 4500);
   }, [drawer, videoError]);
 
+  const altSource = useMemo(() => {
+    if (mediaSources.length <= 1 || !source) return null;
+    return (
+      mediaSources.find((s) => s.id !== source.id && s.isStrm !== source.isStrm) ||
+      mediaSources.find((s) => s.id !== source.id) ||
+      null
+    );
+  }, [mediaSources, source]);
+
   // Load media source info
   useEffect(() => {
     let active = true;
     setLoadingInfo(true);
     setVideoError(null);
+    setVideoErrorDetail(null);
     setNextCountdown(null);
     seekOnReadyRef.current = startTicks > 0 ? startTicks / 10_000_000 : 0;
     setMode(initialMode);
@@ -151,7 +185,8 @@ export function PlayerOverlay({
       .getPlaybackInfo(item.Id)
       .then((res) => {
         if (!active) return;
-        const first = res.mediaSources[0] || null;
+        setMediaSources(res.mediaSources);
+        const first = pickDefaultMediaSource(res.mediaSources, initialMediaSourceId);
         setSource(first);
         setPlaySessionId(res.playSessionId);
         if (first) {
@@ -173,7 +208,7 @@ export function PlayerOverlay({
     return () => {
       active = false;
     };
-  }, [item.Id, initialMode, startTicks]);
+  }, [item.Id, initialMode, initialMediaSourceId, startTicks]);
 
   // Attach media stream whenever source / mode / audio / burnSub changes
   useEffect(() => {
@@ -181,6 +216,7 @@ export function PlayerOverlay({
     if (!video || !source) return;
 
     setVideoError(null);
+    setVideoErrorDetail(null);
     setBuffering(true);
 
     if (hlsRef.current) {
@@ -212,6 +248,11 @@ export function PlayerOverlay({
       };
     }
 
+    // Clear direct src cleanly before attaching MSE / HLS
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+
     // HLS Compatible Modes
     const qs = new URLSearchParams({
       mediaSourceId: source.id,
@@ -242,6 +283,7 @@ export function PlayerOverlay({
         if (data.fatal) {
           setBuffering(false);
           setVideoError(`兼容流播放异常 (${data.details})，请重试或更换码率`);
+          setVideoErrorDetail(`HLS ${data.type}: ${data.details}${data.response?.code ? ` (HTTP ${data.response.code})` : ''}`);
         }
       });
       return () => {
@@ -334,7 +376,7 @@ export function PlayerOverlay({
 
     const timer = window.setInterval(() => {
       const v = videoRef.current;
-      if (!v) return;
+      if (!v || videoErrorRef.current || v.error || v.readyState < 2) return;
       api
         .reportProgress({
           kind: 'progress',
@@ -417,12 +459,36 @@ export function PlayerOverlay({
     setDrawer('none');
   };
 
+  const switchMediaSource = (nextSrc: MediaSource) => {
+    const v = videoRef.current;
+    if (v && Number.isFinite(v.currentTime) && v.currentTime > 1) {
+      seekOnReadyRef.current = v.currentTime;
+    }
+    setSource(nextSrc);
+    setSelectedAudioIdx(nextSrc.defaultAudioStreamIndex ?? nextSrc.audioStreams[0]?.index);
+    setSelectedSubIdx(pickBestTextSubtitle(nextSrc.subtitleStreams));
+    setBurnSubIdx(null);
+    setPreferredSourceType(nextSrc.isStrm ? 'strm' : 'local');
+    setDrawer('none');
+  };
+
   const toggleFullscreen = () => {
-    if (!containerRef.current) return;
-    if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen().catch(() => {});
-    } else {
+    const el = containerRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> }) | null;
+    const vid = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+    const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => Promise<void> };
+    if (!el) return;
+    if (!document.fullscreenElement && !doc.webkitFullscreenElement) {
+      if (el.requestFullscreen) {
+        el.requestFullscreen().catch(() => {});
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen().catch(() => {});
+      } else if (vid?.webkitEnterFullscreen) {
+        vid.webkitEnterFullscreen();
+      }
+    } else if (document.exitFullscreen) {
       document.exitFullscreen().catch(() => {});
+    } else if (doc.webkitExitFullscreen) {
+      doc.webkitExitFullscreen().catch(() => {});
     }
   };
 
@@ -511,8 +577,14 @@ export function PlayerOverlay({
             setNextCountdown(5);
           }
         }}
-        onError={() => {
+        onError={(e) => {
+          const v = e.currentTarget;
+          if (!v.currentSrc && !v.getAttribute('src')) return;
           setBuffering(false);
+          const errMsg = describeMediaError(v.error);
+          const srcTag = source ? `${source.isStrm ? 'STRM直链' : 'NAS本地'} · ${source.container?.toUpperCase() || '?'}` : '';
+          const codecTag = source?.videoStream ? `${source.videoStream.codec.toUpperCase()}/${source.audioStreams[0]?.codec?.toUpperCase() || '?'}` : '';
+          setVideoErrorDetail([errMsg, srcTag, codecTag].filter(Boolean).join(' | '));
           if (mode === 'direct') {
             setVideoError('直链原画播放失败（可能是车机浏览器不支持该编码或网络波动）');
           } else {
@@ -567,6 +639,11 @@ export function PlayerOverlay({
             <AlertCircle className="mx-auto h-12 w-12 text-rose-400" />
             <h3 className="mt-3 text-lg font-bold text-white">播放遇到阻断</h3>
             <p className="mt-2 text-sm text-slate-300">{videoError}</p>
+            {videoErrorDetail && (
+              <div className="mt-2.5 rounded-xl border border-white/10 bg-black/40 px-3 py-2 font-mono text-[11px] leading-relaxed text-slate-400 break-all">
+                {videoErrorDetail}
+              </div>
+            )}
             <div className="mt-5 flex flex-col gap-2.5">
               {mode === 'direct' && (
                 <button
@@ -576,6 +653,16 @@ export function PlayerOverlay({
                 >
                   <Cpu className="h-4 w-4" />
                   切换 Emby 核显兼容模式 (1080P 8M)
+                </button>
+              )}
+              {altSource && (
+                <button
+                  type="button"
+                  onClick={() => switchMediaSource(altSource)}
+                  className="flex h-11 items-center justify-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/15 text-sm font-medium text-emerald-200 hover:bg-emerald-500/25"
+                >
+                  <Layers className="h-4 w-4" />
+                  切换为 {altSource.isStrm ? 'STRM 直链' : 'NAS 本地'} 版本重试
                 </button>
               )}
               <button
@@ -680,6 +767,17 @@ export function PlayerOverlay({
               <span className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-medium ${MODE_META[mode].color}`}>
                 {MODE_META[mode].short}
               </span>
+              {source && (
+                <span
+                  className={`inline-flex rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${
+                    source.isStrm
+                      ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                      : 'border-indigo-500/35 bg-indigo-500/15 text-indigo-300'
+                  }`}
+                >
+                  {source.isStrm ? 'STRM 直链' : 'NAS 本地'}
+                </span>
+              )}
               {source?.videoStream && (
                 <span>
                   {source.videoStream.width}×{source.videoStream.height} ·{' '}
@@ -808,6 +906,20 @@ export function PlayerOverlay({
               {MODE_META[mode].label}
             </button>
 
+            {mediaSources.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setDrawer(drawer === 'version' ? 'none' : 'version')}
+                className="inline-flex h-11 items-center gap-2 rounded-xl bg-white/10 px-3.5 text-xs font-medium text-white hover:bg-white/20"
+              >
+                <Layers className="h-4 w-4 text-emerald-400" />
+                <span>版本</span>
+                <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] text-slate-200">
+                  {source?.isStrm ? 'STRM' : '本地'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setDrawer(drawer === 'subtitles' ? 'none' : 'subtitles')}
@@ -864,11 +976,13 @@ export function PlayerOverlay({
             <span className="text-sm font-bold text-white">
               {drawer === 'mode'
                 ? '切换播放模式'
-                : drawer === 'subtitles'
-                  ? '字幕与样式设置'
-                  : drawer === 'audio'
-                    ? '选择音轨'
-                    : '选集列表'}
+                : drawer === 'version'
+                  ? '切换片源版本'
+                  : drawer === 'subtitles'
+                    ? '字幕与样式设置'
+                    : drawer === 'audio'
+                      ? '选择音轨'
+                      : '选集列表'}
             </span>
             <button
               type="button"
@@ -896,6 +1010,44 @@ export function PlayerOverlay({
                   {mode === m && <span className="text-sky-300">当前</span>}
                 </button>
               ))}
+            </div>
+          )}
+
+          {drawer === 'version' && (
+            <div className="space-y-2">
+              {mediaSources.map((src) => {
+                const meta = formatMediaSourceMeta(src);
+                const isActive = source?.id === src.id;
+                return (
+                  <button
+                    key={src.id}
+                    type="button"
+                    onClick={() => switchMediaSource(src)}
+                    className={`flex w-full flex-col gap-1 rounded-xl border px-3.5 py-2.5 text-left text-xs transition ${
+                      isActive
+                        ? 'border-sky-400 bg-sky-500/20 text-white'
+                        : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
+                          src.isStrm
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-indigo-500/20 text-indigo-300'
+                        }`}
+                      >
+                        {meta.sourceTypeLabel}
+                      </span>
+                      {isActive && <span className="text-[11px] font-semibold text-sky-300">当前</span>}
+                    </div>
+                    <div className="font-medium text-slate-100">
+                      {[meta.summaryLine, meta.audioSummary].filter(Boolean).join(' · ')}
+                    </div>
+                    <div className="line-clamp-1 text-[11px] text-slate-400">{src.name}</div>
+                  </button>
+                );
+              })}
             </div>
           )}
 

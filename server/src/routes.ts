@@ -288,6 +288,19 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         return reply.code(404).send({ error: 'No media source found' });
       }
 
+      req.log.info(
+        {
+          itemId: req.params.id,
+          mediaSourceId: source.id,
+          isStrm: source.isStrm,
+          container: source.container,
+          videoCodec: source.videoStream?.codec,
+          audioCodec: source.audioStreams[0]?.codec,
+          range: req.headers.range || null,
+        },
+        'direct stream dispatch'
+      );
+
       if (source.isStrm && source.path) {
         const ua = String(req.headers['user-agent'] || 'Mozilla/5.0');
         const resolved = await resolveDirectStream(source.path, ua);

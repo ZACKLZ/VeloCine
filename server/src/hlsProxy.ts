@@ -24,7 +24,7 @@ export function buildEmbyHlsMasterUrl(params: {
     api_key: params.session.embyToken,
     AudioCodec: 'aac',
     TranscodingMaxAudioChannels: '2',
-    SegmentContainer: 'ts',
+    SegmentContainer: params.mode === 'remux' ? 'mp4' : 'ts',
     MinSegments: '1',
     BreakOnNonKeyFrames: 'True',
     RequireAvc: 'false',
@@ -101,51 +101,83 @@ function rewritePlaylist(content: string, baseUrl: string): string {
 }
 
 export async function serveEmbyHlsResource(
-  _req: FastifyRequest,
+  req: FastifyRequest,
   reply: FastifyReply,
   session: UserSession,
   targetUrl: string
-): Promise<void> {
-  const upstream = await fetch(targetUrl, {
-    method: 'GET',
-    headers: {
-      'X-Emby-Token': session.embyToken,
-      'X-Emby-Authorization': buildEmbyAuthHeader(session.deviceId, session.embyToken),
-    },
-  });
+): Promise<FastifyReply> {
+  const controller = new AbortController();
+  const onClientClose = () => {
+    if (!reply.raw.writableEnded) {
+      controller.abort();
+    }
+  };
+  req.raw.on('close', onClientClose);
 
-  if (!upstream.ok) {
-    const errText = await upstream.text().catch(() => '');
-    reply.code(upstream.status).send({ error: `Emby HLS error ${upstream.status}`, detail: errText.slice(0, 200) });
-    return;
+  try {
+    const upstream = await fetch(targetUrl, {
+      method: 'GET',
+      headers: {
+        'X-Emby-Token': session.embyToken,
+        'X-Emby-Authorization': buildEmbyAuthHeader(session.deviceId, session.embyToken),
+      },
+      signal: controller.signal,
+    });
+
+    if (!upstream.ok) {
+      req.raw.off('close', onClientClose);
+      const errText = await upstream.text().catch(() => '');
+      return reply
+        .code(upstream.status)
+        .send({ error: `Emby HLS error ${upstream.status}`, detail: errText.slice(0, 200) });
+    }
+
+    const contentType = upstream.headers.get('content-type') || '';
+    const isPlaylist =
+      targetUrl.includes('.m3u8') ||
+      contentType.includes('mpegurl') ||
+      contentType.includes('application/x-mpegURL');
+
+    if (isPlaylist) {
+      const text = await upstream.text();
+      req.raw.off('close', onClientClose);
+      const rewritten = rewritePlaylist(text, targetUrl);
+      return reply
+        .code(200)
+        .header('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8')
+        .header('Cache-Control', 'no-store')
+        .send(rewritten);
+    }
+
+    reply.code(upstream.status);
+    for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+      const val = upstream.headers.get(name);
+      if (val) reply.header(name, val);
+    }
+    reply.header('Cache-Control', 'no-store');
+
+    if (!upstream.body) {
+      req.raw.off('close', onClientClose);
+      return reply.send();
+    }
+
+    const nodeStream = Readable.fromWeb(upstream.body as any);
+    const cleanup = () => {
+      req.raw.off('close', onClientClose);
+    };
+    nodeStream.once('end', cleanup);
+    nodeStream.once('close', cleanup);
+    nodeStream.once('error', () => {
+      cleanup();
+      controller.abort();
+    });
+
+    return reply.send(nodeStream);
+  } catch (err) {
+    req.raw.off('close', onClientClose);
+    if ((err as { name?: string })?.name === 'AbortError' || controller.signal.aborted) {
+      return reply;
+    }
+    throw err;
   }
-
-  const contentType = upstream.headers.get('content-type') || '';
-  const isPlaylist =
-    targetUrl.includes('.m3u8') ||
-    contentType.includes('mpegurl') ||
-    contentType.includes('application/x-mpegURL');
-
-  if (isPlaylist) {
-    const text = await upstream.text();
-    const rewritten = rewritePlaylist(text, targetUrl);
-    reply
-      .code(200)
-      .header('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8')
-      .header('Cache-Control', 'no-store')
-      .send(rewritten);
-    return;
-  }
-
-  reply.code(upstream.status);
-  if (contentType) reply.header('Content-Type', contentType);
-  const len = upstream.headers.get('content-length');
-  if (len) reply.header('Content-Length', len);
-  reply.header('Cache-Control', 'no-store');
-
-  if (!upstream.body) {
-    reply.send();
-    return;
-  }
-  reply.send(Readable.fromWeb(upstream.body as any));
 }

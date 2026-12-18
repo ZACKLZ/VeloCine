@@ -75,11 +75,11 @@ const PROBE_TARGETS: ProbeTarget[] = [
     id: 'vp9',
     label: 'VP9',
     category: 'video',
-    canPlayCandidates: ['video/webm; codecs="vp9"'],
+    canPlayCandidates: ['video/webm; codecs="vp09.00.10.08"', 'video/webm; codecs="vp9"'],
     mcConfig: {
       type: 'file',
       video: {
-        contentType: 'video/webm; codecs="vp9"',
+        contentType: 'video/webm; codecs="vp09.00.10.08"',
         width: 1920,
         height: 1080,
         bitrate: 8_000_000,
@@ -239,10 +239,15 @@ const PROBE_TARGETS: ProbeTarget[] = [
 
 function parseBrowserInfo(ua: string): { browserName: string; chromiumVersion: string | null } {
   const chromeMatch = ua.match(/(?:Chrome|CriOS)\/([\d.]+)/);
-  const edgeMatch = ua.match(/Edg\/([\d.]+)/);
+  const edgeMatch = ua.match(/(?:Edg|EdgA|EdgiOS)\/([\d.]+)/);
+  const firefoxMatch = ua.match(/Firefox\/([\d.]+)/);
   const safariMatch = ua.match(/Version\/([\d.]+).*Safari/);
+  if (/Tesla|QtCarBrowser/i.test(ua)) {
+    return { browserName: 'Tesla 车载浏览器', chromiumVersion: chromeMatch?.[1] || null };
+  }
   if (edgeMatch) return { browserName: 'Edge', chromiumVersion: edgeMatch[1] };
   if (chromeMatch) return { browserName: 'Chromium / Chrome', chromiumVersion: chromeMatch[1] };
+  if (firefoxMatch) return { browserName: 'Firefox', chromiumVersion: null };
   if (safariMatch) return { browserName: 'Safari / WebKit', chromiumVersion: null };
   return { browserName: 'WebView / 未知浏览器', chromiumVersion: null };
 }
