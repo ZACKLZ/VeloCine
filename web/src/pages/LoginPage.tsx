@@ -54,7 +54,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
           <img
             src="/logo-icon.png"
             alt="VeloCine"
-            className="h-14 w-14 rounded-2xl shadow-lg shadow-amber-500/15"
+            className="h-14 w-14 shrink-0 drop-shadow-[0_4px_16px_rgba(56,189,248,0.22)]"
           />
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">VeloCine</h1>

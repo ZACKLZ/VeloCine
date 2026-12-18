@@ -189,7 +189,7 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
         <div className="absolute inset-0 bg-gradient-to-r from-[#090d16] via-[#090d16]/80 to-[#090d16]/45" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/35 to-black/30" />
 
-        <div className="relative mx-auto flex max-w-[1400px] flex-col gap-7 px-4 py-6 md:flex-row md:px-8 md:py-10">
+        <div className="relative mx-auto flex max-w-[1600px] flex-col gap-7 px-4 py-6 md:flex-row md:px-8 md:py-10">
           <div className="hidden md:block shrink-0">
             <div className="w-56 overflow-hidden rounded-2xl border border-white/15 bg-slate-900 shadow-2xl">
               {!posterFailed ? (
@@ -356,7 +356,7 @@ export function DetailPage({ itemId, probe, onPlay }: DetailPageProps) {
       </div>
 
       {/* Main Content Container */}
-      <div className="mx-auto max-w-[1400px] space-y-10 px-4 pt-8 md:px-8">
+      <div className="mx-auto max-w-[1600px] space-y-10 px-4 pt-8 md:px-8">
         {/* Seasons & Episodes for Series */}
         {item.Type === 'Series' && seasons.length > 0 && (
           <section className="space-y-5">

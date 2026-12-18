@@ -96,7 +96,6 @@ export function App() {
             user={user}
             probe={probe}
             canGoBack={view.page !== 'home'}
-            historyDepth={history.length}
             onBack={goBack}
             onGoHome={() => {
               setHistory([]);

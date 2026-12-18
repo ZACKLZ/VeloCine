@@ -1,12 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { Activity, ArrowLeft, Home, LogOut, Search, X } from 'lucide-react';
+import { Activity, ArrowLeft, LogOut, Search, X } from 'lucide-react';
 import type { AuthUser, ClientProbeResult } from '../types';
 
 interface TopNavProps {
   user: AuthUser;
   probe: ClientProbeResult | null;
   canGoBack: boolean;
-  historyDepth: number;
   onBack: () => void;
   onGoHome: () => void;
   onSearch: (query: string) => void;
@@ -18,7 +17,6 @@ export function TopNav({
   user,
   probe,
   canGoBack,
-  historyDepth,
   onBack,
   onGoHome,
   onSearch,
@@ -43,47 +41,53 @@ export function TopNav({
 
   return (
     <header className="sticky top-0 z-30 border-b border-white/10 bg-[#090d16]/75 backdrop-blur-2xl">
-      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 py-3 md:px-6">
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={onGoHome}
-            className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-left hover:bg-white/10"
-          >
-            <img
-              src="/logo-icon.png"
-              alt="VeloCine"
-              className="h-10 w-10 rounded-xl shadow-lg shadow-amber-500/15"
-            />
-            <div className="hidden sm:block">
-              <div className="text-base font-bold tracking-tight text-white">VeloCine</div>
-              <div className="text-[11px] text-slate-400">车机影视</div>
-            </div>
-          </button>
-
-          {canGoBack && (
-            <div className="flex items-center gap-1.5 pl-1">
+      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4 px-4 py-3 md:px-8">
+        <div className="flex shrink-0 items-center gap-3">
+          {canGoBack ? (
+            <>
               <button
                 type="button"
                 onClick={onBack}
-                className="vc-btn-glass inline-flex h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-3.5 text-sm font-semibold text-white"
+                className="vc-btn-glass inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-3.5 text-sm font-semibold text-white"
               >
                 <ArrowLeft className="h-4 w-4 text-sky-400" />
                 <span>返回</span>
               </button>
 
-              {historyDepth > 1 && (
-                <button
-                  type="button"
-                  onClick={onGoHome}
-                  title="回到首页"
-                  className="vc-btn-glass hidden md:inline-flex h-11 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-medium text-slate-200"
-                >
-                  <Home className="h-4 w-4 text-slate-300" />
-                  <span>首页</span>
-                </button>
-              )}
-            </div>
+              <span className="hidden sm:block h-5 w-px bg-white/15" />
+
+              <button
+                type="button"
+                onClick={onGoHome}
+                title="回到首页"
+                className="hidden sm:flex items-center gap-2 rounded-xl px-2 py-1 text-left transition hover:bg-white/10"
+              >
+                <img
+                  src="/logo-icon.png"
+                  alt="VeloCine"
+                  className="h-8 w-8 shrink-0 drop-shadow-[0_2px_10px_rgba(56,189,248,0.2)]"
+                />
+                <span className="text-sm font-bold tracking-tight text-slate-200">VeloCine</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onGoHome}
+              className="flex items-center gap-2.5 rounded-xl py-1 pr-2 text-left transition hover:bg-white/10"
+            >
+              <img
+                src="/logo-icon.png"
+                alt="VeloCine"
+                className="h-9 w-9 shrink-0 drop-shadow-[0_2px_10px_rgba(56,189,248,0.2)]"
+              />
+              <div className="hidden sm:block">
+                <div className="text-base font-bold leading-tight tracking-tight text-white">
+                  VeloCine
+                </div>
+                <div className="text-[11px] leading-tight text-slate-400">车机影视</div>
+              </div>
+            </button>
           )}
         </div>
 

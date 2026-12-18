@@ -59,7 +59,7 @@ export function LibraryPage({
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-5 p-4 md:p-6">
+    <div className="mx-auto max-w-[1600px] space-y-5 px-4 py-6 md:px-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-white">{title}</h1>
