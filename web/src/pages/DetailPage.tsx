@@ -1,0 +1,514 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Cpu,
+  Film,
+  Play,
+  RotateCcw,
+  Star,
+} from 'lucide-react';
+import { CompatDialog } from '../components/CompatDialog';
+import { HorizontalRow } from '../components/HorizontalRow';
+import { api, formatTicks, getEmbyImageUrl } from '../lib/api';
+import { evaluateMediaCompatibility } from '../lib/probe';
+import type {
+  ClientProbeResult,
+  CompatibilityAssessment,
+  EmbyItem,
+  MediaSource,
+  PlayerMode,
+} from '../types';
+
+interface DetailPageProps {
+  itemId: string;
+  probe: ClientProbeResult | null;
+  onBack: () => void;
+  onPlay: (params: {
+    item: EmbyItem;
+    mode: PlayerMode;
+    startTicks?: number;
+    episodes?: EmbyItem[];
+  }) => void;
+}
+
+export function DetailPage({ itemId, probe, onBack, onPlay }: DetailPageProps) {
+  const [item, setItem] = useState<EmbyItem | null>(null);
+  const [seasons, setSeasons] = useState<EmbyItem[]>([]);
+  const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
+  const [episodes, setEpisodes] = useState<EmbyItem[]>([]);
+  const [activeEpisode, setActiveEpisode] = useState<EmbyItem | null>(null);
+  const [mediaSource, setMediaSource] = useState<MediaSource | null>(null);
+  const [logoFailed, setLogoFailed] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const [pendingPlay, setPendingPlay] = useState<{
+    target: EmbyItem;
+    startTicks: number;
+    assessment: CompatibilityAssessment;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setSeasons([]);
+    setEpisodes([]);
+    setActiveEpisode(null);
+    setMediaSource(null);
+    setLogoFailed(false);
+    setPosterFailed(false);
+
+    api
+      .getItem(itemId)
+      .then(async (detail) => {
+        if (!active) return;
+        setItem(detail);
+
+        if (detail.Type === 'Series') {
+          const sList = await api.getSeasons(detail.Id);
+          if (!active) return;
+          setSeasons(sList);
+          if (sList.length > 0) {
+            setSelectedSeasonId(sList[0].Id);
+          }
+        } else {
+          const pb = await api.getPlaybackInfo(detail.Id);
+          if (!active) return;
+          setMediaSource(pb.mediaSources[0] || null);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [itemId]);
+
+  useEffect(() => {
+    if (!item || item.Type !== 'Series' || !selectedSeasonId) return;
+    let active = true;
+    api.getEpisodes(item.Id, selectedSeasonId).then((eps) => {
+      if (!active) return;
+      setEpisodes(eps);
+      const firstUnplayed =
+        eps.find((e) => (e.UserData?.PlaybackPositionTicks || 0) > 0) ||
+        eps.find((e) => !e.UserData?.Played) ||
+        eps[0];
+      setActiveEpisode(firstUnplayed || null);
+    });
+    return () => {
+      active = false;
+    };
+  }, [item, selectedSeasonId]);
+
+  useEffect(() => {
+    if (!activeEpisode) return;
+    let active = true;
+    api
+      .getPlaybackInfo(activeEpisode.Id)
+      .then((pb) => {
+        if (active) setMediaSource(pb.mediaSources[0] || null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeEpisode]);
+
+  const assessment = useMemo(
+    () => evaluateMediaCompatibility(mediaSource, probe),
+    [mediaSource, probe]
+  );
+
+  const handleStartPlay = async (target: EmbyItem, resumeTicks = 0, forcedMode?: PlayerMode) => {
+    if (forcedMode) {
+      onPlay({
+        item: target,
+        mode: forcedMode,
+        startTicks: resumeTicks,
+        episodes: episodes.length > 0 ? episodes : undefined,
+      });
+      return;
+    }
+
+    let src = mediaSource;
+    if (!src || (activeEpisode && target.Id !== activeEpisode.Id && item?.Type === 'Series')) {
+      try {
+        const pb = await api.getPlaybackInfo(target.Id);
+        src = pb.mediaSources[0] || null;
+      } catch {
+        // ignore and proceed
+      }
+    }
+
+    const evalRes = evaluateMediaCompatibility(src, probe);
+    if (!evalRes.compatible) {
+      setPendingPlay({ target, startTicks: resumeTicks, assessment: evalRes });
+      return;
+    }
+
+    onPlay({
+      item: target,
+      mode: 'direct',
+      startTicks: resumeTicks,
+      episodes: episodes.length > 0 ? episodes : undefined,
+    });
+  };
+
+  if (loading || !item) {
+    return (
+      <div className="mx-auto max-w-6xl p-6">
+        <div className="h-80 animate-pulse rounded-3xl bg-white/5" />
+      </div>
+    );
+  }
+
+  const playTarget = item.Type === 'Series' ? activeEpisode : item;
+  const resumeTicks = playTarget?.UserData?.PlaybackPositionTicks || 0;
+  const backdropId = item.BackdropImageTags?.length
+    ? item.Id
+    : item.ParentBackdropItemId || item.SeriesId || item.Id;
+  const backdropTag = item.BackdropImageTags?.[0] || item.ParentBackdropImageTags?.[0];
+  const hasLogo = Boolean(item.ImageTags?.Logo && !logoFailed);
+  const castList = (item.People || []).slice(0, 14);
+
+  return (
+    <div className="pb-14">
+      {/* Full-bleed Cinema Hero */}
+      <div className="relative overflow-hidden border-b border-white/10">
+        <img
+          src={getEmbyImageUrl(backdropId, 'Backdrop', 1440, backdropTag)}
+          alt={item.Name}
+          className="absolute inset-0 h-full w-full object-cover opacity-45"
+          onError={(e) => {
+            (e.currentTarget as HTMLImageElement).style.display = 'none';
+          }}
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#090d16] via-[#090d16]/80 to-[#090d16]/45" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/35 to-black/30" />
+
+        <div className="relative mx-auto flex max-w-[1400px] flex-col gap-7 px-4 py-6 md:flex-row md:px-8 md:py-10">
+          <div className="shrink-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="mb-4 inline-flex h-11 items-center gap-2 rounded-xl border border-white/15 bg-black/45 px-4 text-sm text-white backdrop-blur-md transition hover:bg-black/70"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              返回
+            </button>
+
+            <div className="hidden md:block w-56 overflow-hidden rounded-2xl border border-white/15 bg-slate-900 shadow-2xl">
+              {!posterFailed ? (
+                <img
+                  src={getEmbyImageUrl(item.Id, 'Primary', 480, item.ImageTags?.Primary)}
+                  alt={item.Name}
+                  onError={() => setPosterFailed(true)}
+                  className="aspect-[2/3] w-full object-cover"
+                />
+              ) : (
+                <div className="flex aspect-[2/3] w-full items-center justify-center text-slate-600">
+                  <Film className="h-12 w-12" />
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-1 flex-col justify-end space-y-4">
+            <div>
+              {hasLogo ? (
+                <img
+                  src={getEmbyImageUrl(item.Id, 'Logo', 640, item.ImageTags?.Logo)}
+                  alt={item.Name}
+                  onError={() => setLogoFailed(true)}
+                  className="mb-2 max-h-20 w-auto max-w-[320px] object-contain drop-shadow-[0_4px_16px_rgba(0,0,0,0.8)] md:max-h-24 md:max-w-[420px]"
+                />
+              ) : (
+                <h1 className="text-2xl font-extrabold tracking-tight text-white drop-shadow md:text-4xl">
+                  {item.Name}
+                </h1>
+              )}
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-slate-200">
+                {item.ProductionYear && (
+                  <span className="rounded-lg bg-white/10 px-2.5 py-1 backdrop-blur-md">
+                    {item.ProductionYear}
+                  </span>
+                )}
+                {item.CommunityRating && (
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1 font-semibold text-amber-300 backdrop-blur-md">
+                    <Star className="h-3.5 w-3.5 fill-current" />
+                    {item.CommunityRating.toFixed(1)}
+                  </span>
+                )}
+                {item.RunTimeTicks && (
+                  <span className="rounded-lg bg-white/10 px-2.5 py-1 backdrop-blur-md">
+                    {formatTicks(item.RunTimeTicks)}
+                  </span>
+                )}
+                {item.OfficialRating && (
+                  <span className="rounded-lg border border-white/15 bg-black/35 px-2 py-1 text-[11px] text-slate-300">
+                    {item.OfficialRating}
+                  </span>
+                )}
+                {item.Genres?.slice(0, 4).map((g) => (
+                  <span key={g} className="rounded-lg bg-white/10 px-2.5 py-1 text-slate-200">
+                    {g}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {item.Overview && (
+              <p className="max-w-3xl text-sm leading-relaxed text-slate-200/90 line-clamp-4">
+                {item.Overview}
+              </p>
+            )}
+
+            {/* MediaInfo & Compatibility Badge */}
+            {mediaSource && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-semibold backdrop-blur-md ${
+                    assessment.compatible
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                  }`}
+                >
+                  {assessment.compatible ? (
+                    <>
+                      <CheckCircle2 className="h-4 w-4" />
+                      直链可硬解
+                    </>
+                  ) : (
+                    <>
+                      <AlertTriangle className="h-4 w-4" />
+                      建议切兼容模式（{assessment.reasons[0] || '编码不兼容'}）
+                    </>
+                  )}
+                </span>
+
+                <span className="rounded-xl border border-white/10 bg-black/45 px-3 py-1.5 text-slate-200 backdrop-blur-md">
+                  {mediaSource.isStrm ? 'STRM 直链' : 'NAS 本地文件'}
+                </span>
+
+                {mediaSource.videoStream && (
+                  <span className="rounded-xl border border-white/10 bg-black/45 px-3 py-1.5 text-slate-200 backdrop-blur-md">
+                    {mediaSource.videoStream.width}×{mediaSource.videoStream.height} ·{' '}
+                    {mediaSource.videoStream.codec.toUpperCase()}
+                    {mediaSource.videoStream.bitDepth ? ` ${mediaSource.videoStream.bitDepth}bit` : ''}
+                  </span>
+                )}
+
+                {mediaSource.audioStreams[0] && (
+                  <span className="rounded-xl border border-white/10 bg-black/45 px-3 py-1.5 text-slate-200 backdrop-blur-md">
+                    音频 {mediaSource.audioStreams[0].codec.toUpperCase()}{' '}
+                    {mediaSource.audioStreams[0].channels || 2}ch
+                  </span>
+                )}
+
+                <span className="rounded-xl border border-white/10 bg-black/45 px-3 py-1.5 text-slate-200 backdrop-blur-md">
+                  字幕 {mediaSource.subtitleStreams.length} 条
+                </span>
+              </div>
+            )}
+
+            {/* Primary Play Buttons */}
+            {playTarget && (
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                {resumeTicks > 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleStartPlay(playTarget, resumeTicks)}
+                      className="inline-flex h-12 items-center gap-2 rounded-2xl bg-white px-6 text-sm font-bold text-slate-950 shadow-xl transition hover:bg-sky-100 active:scale-[0.98]"
+                    >
+                      <Play className="h-4 w-4 fill-current" />
+                      继续播放 ({formatTicks(resumeTicks)})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStartPlay(playTarget, 0)}
+                      className="inline-flex h-12 items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-5 text-sm font-semibold text-white backdrop-blur-md hover:bg-white/20"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                      从头播放
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleStartPlay(playTarget, 0)}
+                    className="inline-flex h-12 items-center gap-2 rounded-2xl bg-white px-7 text-sm font-bold text-slate-950 shadow-xl transition hover:bg-sky-100 active:scale-[0.98]"
+                  >
+                    <Play className="h-4 w-4 fill-current" />
+                    {item.Type === 'Series'
+                      ? `播放第 ${playTarget.IndexNumber ?? 1} 集`
+                      : '立即播放'}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleStartPlay(playTarget, resumeTicks, '1080p8m')}
+                  className="inline-flex h-12 items-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-5 text-sm font-medium text-slate-100 backdrop-blur-md hover:bg-white/20"
+                >
+                  <Cpu className="h-4 w-4 text-sky-400" />
+                  核显 1080P 兼容流
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content Container */}
+      <div className="mx-auto max-w-[1400px] space-y-10 px-4 pt-8 md:px-8">
+        {/* Seasons & Episodes for Series */}
+        {item.Type === 'Series' && seasons.length > 0 && (
+          <section className="space-y-5">
+            <div className="flex flex-wrap items-center gap-2">
+              {seasons.map((s) => (
+                <button
+                  key={s.Id}
+                  type="button"
+                  onClick={() => setSelectedSeasonId(s.Id)}
+                  className={`h-11 rounded-xl px-4 text-sm font-semibold transition ${
+                    selectedSeasonId === s.Id
+                      ? 'bg-sky-500 text-slate-950 shadow-lg shadow-sky-500/20'
+                      : 'border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  {s.Name}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              {episodes.map((ep) => {
+                const epPct = ep.UserData?.PlayedPercentage || 0;
+                const epImg = ep.ImageTags?.Primary
+                  ? getEmbyImageUrl(ep.Id, 'Primary', 360, ep.ImageTags.Primary)
+                  : getEmbyImageUrl(item.Id, 'Backdrop', 360, backdropTag);
+
+                return (
+                  <button
+                    key={ep.Id}
+                    type="button"
+                    onClick={() => {
+                      setActiveEpisode(ep);
+                      handleStartPlay(ep, ep.UserData?.PlaybackPositionTicks || 0);
+                    }}
+                    className={`group flex items-center gap-3.5 rounded-2xl border p-3 text-left transition ${
+                      activeEpisode?.Id === ep.Id
+                        ? 'border-sky-400/60 bg-sky-500/10'
+                        : 'border-white/10 bg-white/[0.03] hover:border-white/25 hover:bg-white/[0.07]'
+                    }`}
+                  >
+                    <div className="relative h-20 w-36 shrink-0 overflow-hidden rounded-xl bg-slate-900">
+                      <img
+                        src={epImg}
+                        alt={ep.Name}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                      />
+                      <div className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition group-hover:bg-black/35 group-hover:opacity-100">
+                        <Play className="h-6 w-6 fill-white text-white" />
+                      </div>
+                      {epPct > 0 && epPct < 98 && (
+                        <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/70">
+                          <div className="h-full bg-sky-400" style={{ width: `${epPct}%` }} />
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-sky-400">
+                          第 {ep.IndexNumber ?? '?'} 集
+                        </span>
+                        {ep.RunTimeTicks && (
+                          <span className="text-[11px] text-slate-400">
+                            {formatTicks(ep.RunTimeTicks)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 line-clamp-1 text-sm font-semibold text-white">
+                        {ep.Name}
+                      </div>
+                      {ep.Overview && (
+                        <div className="mt-1 line-clamp-1 text-xs text-slate-400">
+                          {ep.Overview}
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Cast Row */}
+        {castList.length > 0 && (
+          <HorizontalRow title="演职员">
+            {castList.map((person, idx) => (
+              <div
+                key={`${person.Id}-${idx}`}
+                className="flex w-28 shrink-0 snap-start flex-col items-center text-center"
+              >
+                <div className="h-24 w-24 overflow-hidden rounded-full border border-white/15 bg-slate-800 shadow-lg">
+                  {person.PrimaryImageTag ? (
+                    <img
+                      src={getEmbyImageUrl(person.Id, 'Primary', 180, person.PrimaryImageTag)}
+                      alt={person.Name}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-lg font-bold text-slate-400">
+                      {person.Name.slice(0, 1)}
+                    </div>
+                  )}
+                </div>
+                <div className="mt-2 line-clamp-1 text-xs font-semibold text-slate-200">
+                  {person.Name}
+                </div>
+                {person.Role && (
+                  <div className="mt-0.5 line-clamp-1 text-[11px] text-slate-400">
+                    {person.Role}
+                  </div>
+                )}
+              </div>
+            ))}
+          </HorizontalRow>
+        )}
+      </div>
+
+      {/* Compatibility Warning Dialog */}
+      {pendingPlay && (
+        <CompatDialog
+          open
+          title={pendingPlay.target.Name}
+          assessment={pendingPlay.assessment}
+          onCancel={() => setPendingPlay(null)}
+          onSwitchMode={(chosenMode) => {
+            const target = pendingPlay.target;
+            const ticks = pendingPlay.startTicks;
+            setPendingPlay(null);
+            handleStartPlay(target, ticks, chosenMode);
+          }}
+          onForceDirect={() => {
+            const target = pendingPlay.target;
+            const ticks = pendingPlay.startTicks;
+            setPendingPlay(null);
+            handleStartPlay(target, ticks, 'direct');
+          }}
+        />
+      )}
+    </div>
+  );
+}

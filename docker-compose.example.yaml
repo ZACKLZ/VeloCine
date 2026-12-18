@@ -1,0 +1,17 @@
+services:
+  velocine:
+    build: .
+    container_name: VeloCine
+    restart: unless-stopped
+    ports:
+      - "18200:18200"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - TZ=Asia/Shanghai
+      - EMBY_URL=http://your-emby-server:8096
+      # Optional: STRM / 302 service base URL for link diagnostics
+      # - STRM_BASE_URL=http://your-strm-service:18003
+      - PORT=18200
+      - HOST=0.0.0.0
+      - DATA_DIR=/app/data

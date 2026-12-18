@@ -1,0 +1,105 @@
+<p align="center">
+  <img src="./web/public/logo-icon.png" width="96" height="96" alt="VeloCine Logo" />
+</p>
+
+<h1 align="center">VeloCine · 车机影视</h1>
+
+<p align="center">
+  专为新能源车载浏览器打造的 Emby 影视 Web 客户端 — 原生直链 + 硬件兼容双模 + 车机解码自检
+</p>
+
+---
+
+## 核心特性
+
+- **车机浏览器能力自检**：一键检测车机浏览器的 Chromium 内核版本、HTTPS 安全上下文、`H.264 / H.265 (8-bit & 10-bit) / VP9 / AV1` 与 `AAC / AC-3 / E-AC-3 / DTS` 解码支持情况，并支持一键实测 Emby 与 STRM 直链连通性及 `206 Range` 响应耗时。
+- **直链原画 + 兼容流双模切换**：
+  - **直链原画（首选）**：支持本地媒体静态直出（透传 `Range`）以及各类 `.strm` 网盘直链（后端透传客户端真实 `User-Agent` 获取 `302` 重定向并短时缓存，视频流直连 CDN，不占服务端上行带宽）。
+  - **硬件兼容模式（兜底）**：结合自检结果，在播放前主动提示车机不支持的编码（如 H.265 或 AC-3/DTS 音轨），支持一键切换「视频直拷仅转 AAC」或 Emby 核显转码 HLS 流（`1080P 8M / 4M`、`720P 3.5M`），切换时自动保持当前播放进度。
+- **稳定的外挂/内封字幕引擎**：
+  - 自动从 Emby 拉取字幕并转换清洗为 WebVTT（支持 UTF-8 / GB18030 自动回退、ASS 特效标签清理），同时在服务端本地落盘缓存，避免 `.strm` 内封字幕重复提取超时；
+  - 播放器内置大字号高对比度字幕渲染层，支持字号、黑底背景、底部位置及 `-10s ~ +10s` 时间偏移微调；
+  - 对 PGS 等图形字幕明确标识，支持一键切换后端转码烧录。
+- **车载大屏交互与 Emby 原生联动**：
+  - 复用 Emby 账号密码登录并持久化会话；
+  - 全屏影院级首页（Hero 轮播、媒体库真实封面、分库最新片架）、防息屏（Wake Lock）、触控大按钮、15 秒实时同步 Emby 播放进度与剧集自动连播。
+
+---
+
+## 快速部署（Docker Compose）
+
+1. 复制示例配置文件并根据你的环境修改 `EMBY_URL`：
+
+```bash
+cp docker-compose.example.yaml docker-compose.yaml
+```
+
+2. 编辑 `docker-compose.yaml`：
+
+```yaml
+services:
+  velocine:
+    build: .
+    container_name: VeloCine
+    restart: unless-stopped
+    ports:
+      - "18200:18200"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - TZ=Asia/Shanghai
+      - EMBY_URL=http://your-emby-server:8096
+      # 可选：若使用外部 STRM 302 直链服务，可填写其地址用于链路自检；纯本地媒体库可不填
+      # - STRM_BASE_URL=http://your-strm-service:18003
+      - PORT=18200
+      - HOST=0.0.0.0
+      - DATA_DIR=/app/data
+```
+
+3. 构建并启动：
+
+```bash
+docker compose up -d --build
+```
+
+启动后访问 `http://<你的服务器IP>:18200` 即可使用（若通过反向代理对公网开放，播放大流量视频流时建议留意反代 TLS 吞吐性能）。
+
+---
+
+## 环境变量说明
+
+| 变量名 | 默认值 | 说明 |
+|---|---|---|
+| `EMBY_URL` | `http://127.0.0.1:8096` | Emby 服务端地址（建议填写内网地址以降低延迟） |
+| `STRM_BASE_URL` | 空 | 可选，外部 STRM / 302 服务地址，仅用于「车机自检」中的端口可达性测试 |
+| `PORT` | `18200` | Web 服务监听端口 |
+| `HOST` | `0.0.0.0` | 监听地址 |
+| `DATA_DIR` | `./data` | 会话持久化与字幕缓存目录 |
+
+---
+
+## 本地开发
+
+环境要求：Node.js >= 20
+
+```bash
+cp .env.example .env
+# 编辑 .env 填入你的 EMBY_URL
+
+npm install
+npm run dev
+```
+
+生产构建与启动：
+
+```bash
+npm run typecheck
+npm run build
+npm start
+```
+
+---
+
+## License
+
+[MIT](./LICENSE)

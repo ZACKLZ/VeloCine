@@ -1,0 +1,1097 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Hls from 'hls.js';
+import {
+  Activity,
+  AlertCircle,
+  ArrowLeft,
+  Captions,
+  Cpu,
+  Gauge,
+  ListVideo,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  SlidersHorizontal,
+  Volume2,
+  X,
+} from 'lucide-react';
+import { api, formatSeconds } from '../lib/api';
+import { findActiveCues, parseVtt, type VttCue } from '../lib/vtt';
+import type { EmbyItem, EmbyStream, MediaSource, PlayerMode } from '../types';
+
+interface PlayerOverlayProps {
+  item: EmbyItem;
+  initialMode: PlayerMode;
+  startTicks?: number;
+  episodes?: EmbyItem[];
+  onSelectEpisode?: (ep: EmbyItem) => void;
+  onOpenProbe: () => void;
+  onClose: () => void;
+}
+
+const MODE_META: Record<PlayerMode, { label: string; short: string; color: string }> = {
+  direct: {
+    label: '直链原画',
+    short: '直链原画',
+    color: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+  },
+  remux: {
+    label: '视频直拷 · 仅转 AAC',
+    short: '仅转音频',
+    color: 'bg-violet-500/20 text-violet-300 border-violet-500/40',
+  },
+  '1080p8m': {
+    label: 'Emby 核显 · 1080P 8M',
+    short: '核显 1080P',
+    color: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+  },
+  '1080p4m': {
+    label: 'Emby 核显 · 1080P 4M',
+    short: '核显 4M',
+    color: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+  },
+  '720p4m': {
+    label: 'Emby 核显 · 720P 流畅',
+    short: '核显 720P',
+    color: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+  },
+};
+
+type DrawerKind = 'none' | 'mode' | 'subtitles' | 'audio' | 'episodes';
+
+function pickBestTextSubtitle(subs: EmbyStream[]): number | null {
+  const textSubs = subs.filter((s) => !s.isGraphical);
+  if (textSubs.length === 0) return null;
+  const zh = textSubs.find((s) =>
+    /^(chi|zho|zh|chs|cht|cmn)/i.test(s.language || '') ||
+    /中|简|繁|chi|chs|cht/i.test(s.displayTitle || s.title || '')
+  );
+  return (zh || textSubs.find((s) => s.isDefault) || textSubs[0]).index;
+}
+
+export function PlayerOverlay({
+  item,
+  initialMode,
+  startTicks = 0,
+  episodes = [],
+  onSelectEpisode,
+  onOpenProbe,
+  onClose,
+}: PlayerOverlayProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const hlsRef = useRef<Hls | null>(null);
+  const seekOnReadyRef = useRef<number>(startTicks > 0 ? startTicks / 10_000_000 : 0);
+  const hideTimerRef = useRef<number | null>(null);
+
+  const [loadingInfo, setLoadingInfo] = useState(true);
+  const [source, setSource] = useState<MediaSource | null>(null);
+  const [playSessionId, setPlaySessionId] = useState('');
+  const [mode, setMode] = useState<PlayerMode>(initialMode);
+  const [selectedAudioIdx, setSelectedAudioIdx] = useState<number | undefined>(undefined);
+  const [selectedSubIdx, setSelectedSubIdx] = useState<number | null>(null);
+  const [burnSubIdx, setBurnSubIdx] = useState<number | null>(null);
+
+  const [playing, setPlaying] = useState(false);
+  const [buffering, setBuffering] = useState(true);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [bufferedSec, setBufferedSec] = useState(0);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showHud, setShowHud] = useState(true);
+  const [showStats, setShowStats] = useState(false);
+  const [drawer, setDrawer] = useState<DrawerKind>('none');
+  const [videoError, setVideoError] = useState<string | null>(null);
+
+  // Subtitle rendering states
+  const [vttCues, setVttCues] = useState<VttCue[]>([]);
+  const [subLoading, setSubLoading] = useState(false);
+  const [subError, setSubError] = useState<string | null>(null);
+  const [subSize, setSubSize] = useState<'sm' | 'md' | 'lg' | 'xl'>('lg');
+  const [subBg, setSubBg] = useState(true);
+  const [subBottom, setSubBottom] = useState<'low' | 'mid' | 'high'>('mid');
+  const [subOffsetSec, setSubOffsetSec] = useState(0);
+
+  // Live diagnostics stats
+  const [diagTick, setDiagTick] = useState(0);
+  const [nextCountdown, setNextCountdown] = useState<number | null>(null);
+
+  const nextEpisode = useMemo(() => {
+    if (episodes.length === 0) return null;
+    const idx = episodes.findIndex((e) => e.Id === item.Id);
+    if (idx >= 0 && idx + 1 < episodes.length) return episodes[idx + 1];
+    return null;
+  }, [episodes, item.Id]);
+
+  const scheduleHideHud = useCallback(() => {
+    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+    setShowHud(true);
+    hideTimerRef.current = window.setTimeout(() => {
+      if (drawer === 'none' && !videoError) {
+        setShowHud(false);
+      }
+    }, 4500);
+  }, [drawer, videoError]);
+
+  // Load media source info
+  useEffect(() => {
+    let active = true;
+    setLoadingInfo(true);
+    setVideoError(null);
+    setNextCountdown(null);
+    seekOnReadyRef.current = startTicks > 0 ? startTicks / 10_000_000 : 0;
+    setMode(initialMode);
+    setBurnSubIdx(null);
+
+    api
+      .getPlaybackInfo(item.Id)
+      .then((res) => {
+        if (!active) return;
+        const first = res.mediaSources[0] || null;
+        setSource(first);
+        setPlaySessionId(res.playSessionId);
+        if (first) {
+          setSelectedAudioIdx(first.defaultAudioStreamIndex ?? first.audioStreams[0]?.index);
+          setSelectedSubIdx(pickBestTextSubtitle(first.subtitleStreams));
+          if (first.runTimeTicks) {
+            setDuration(first.runTimeTicks / 10_000_000);
+          }
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setVideoError(err instanceof Error ? err.message : '加载影片播放信息失败');
+      })
+      .finally(() => {
+        if (active) setLoadingInfo(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [item.Id, initialMode, startTicks]);
+
+  // Attach media stream whenever source / mode / audio / burnSub changes
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !source) return;
+
+    setVideoError(null);
+    setBuffering(true);
+
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+
+    const applySeekAndPlay = () => {
+      if (seekOnReadyRef.current > 1 && Number.isFinite(seekOnReadyRef.current)) {
+        try {
+          video.currentTime = seekOnReadyRef.current;
+        } catch {
+          // ignore
+        }
+        seekOnReadyRef.current = 0;
+      }
+      video.playbackRate = playbackRate;
+      video.play().catch(() => {});
+    };
+
+    if (mode === 'direct') {
+      video.removeAttribute('crossorigin');
+      video.src = source.directStreamUrl;
+      video.load();
+      const onLoaded = () => applySeekAndPlay();
+      video.addEventListener('loadedmetadata', onLoaded, { once: true });
+      return () => {
+        video.removeEventListener('loadedmetadata', onLoaded);
+      };
+    }
+
+    // HLS Compatible Modes
+    const qs = new URLSearchParams({
+      mediaSourceId: source.id,
+      mode,
+    });
+    if (selectedAudioIdx !== undefined) {
+      qs.set('audioStreamIndex', String(selectedAudioIdx));
+    }
+    if (burnSubIdx !== null) {
+      qs.set('burnSubtitleIndex', String(burnSubIdx));
+    }
+    const hlsUrl = `/api/stream/hls/${encodeURIComponent(item.Id)}/master.m3u8?${qs}`;
+
+    if (Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        maxBufferLength: 30,
+        backBufferLength: 30,
+      });
+      hlsRef.current = hls;
+      hls.loadSource(hlsUrl);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        applySeekAndPlay();
+      });
+      hls.on(Hls.Events.ERROR, (_ev, data) => {
+        if (data.fatal) {
+          setBuffering(false);
+          setVideoError(`兼容流播放异常 (${data.details})，请重试或更换码率`);
+        }
+      });
+      return () => {
+        hls.destroy();
+        if (hlsRef.current === hls) hlsRef.current = null;
+      };
+    }
+
+    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = hlsUrl;
+      video.load();
+      video.addEventListener('loadedmetadata', applySeekAndPlay, { once: true });
+    } else {
+      setVideoError('当前浏览器不支持 MSE / HLS 播放');
+    }
+  }, [source, mode, selectedAudioIdx, burnSubIdx, item.Id]);
+
+  // Load selected text subtitle VTT
+  useEffect(() => {
+    if (!source || selectedSubIdx === null || burnSubIdx !== null) {
+      setVttCues([]);
+      setSubError(null);
+      setSubLoading(false);
+      return;
+    }
+    const sub = source.subtitleStreams.find((s) => s.index === selectedSubIdx);
+    if (!sub || sub.isGraphical || !sub.vttUrl) {
+      setVttCues([]);
+      return;
+    }
+
+    let active = true;
+    setSubLoading(true);
+    setSubError(null);
+
+    fetch(sub.vttUrl, { credentials: 'include' })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.text();
+      })
+      .then((text) => {
+        if (!active) return;
+        setVttCues(parseVtt(text));
+      })
+      .catch((err) => {
+        if (!active) return;
+        setVttCues([]);
+        setSubError(err instanceof Error ? err.message : '字幕提取失败');
+      })
+      .finally(() => {
+        if (active) setSubLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [source, selectedSubIdx, burnSubIdx]);
+
+  // Screen WakeLock while playing
+  useEffect(() => {
+    let lock: WakeLockSentinel | null = null;
+    if (playing && 'wakeLock' in navigator) {
+      navigator.wakeLock
+        .request('screen')
+        .then((s) => {
+          lock = s;
+        })
+        .catch(() => {});
+    }
+    return () => {
+      lock?.release().catch(() => {});
+    };
+  }, [playing]);
+
+  // Sync Emby playback progress every 15s + stop on unmount
+  useEffect(() => {
+    if (!source) return;
+    const playMethod = mode === 'direct' ? 'DirectPlay' : 'Transcode';
+
+    api
+      .reportProgress({
+        kind: 'start',
+        itemId: item.Id,
+        mediaSourceId: source.id,
+        positionTicks: Math.floor((videoRef.current?.currentTime || 0) * 10_000_000),
+        playMethod,
+        playSessionId,
+      })
+      .catch(() => {});
+
+    const timer = window.setInterval(() => {
+      const v = videoRef.current;
+      if (!v) return;
+      api
+        .reportProgress({
+          kind: 'progress',
+          itemId: item.Id,
+          mediaSourceId: source.id,
+          positionTicks: Math.floor(v.currentTime * 10_000_000),
+          isPaused: v.paused,
+          playMethod,
+          playSessionId,
+        })
+        .catch(() => {});
+    }, 15_000);
+
+    return () => {
+      window.clearInterval(timer);
+      const v = videoRef.current;
+      api
+        .reportProgress({
+          kind: 'stop',
+          itemId: item.Id,
+          mediaSourceId: source.id,
+          positionTicks: Math.floor((v?.currentTime || 0) * 10_000_000),
+          playMethod,
+          playSessionId,
+        })
+        .catch(() => {});
+    };
+  }, [item.Id, source, mode, playSessionId]);
+
+  // Stats tick
+  useEffect(() => {
+    if (!showStats) return;
+    const id = window.setInterval(() => setDiagTick((t) => t + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [showStats]);
+
+  // Fullscreen listener
+  useEffect(() => {
+    const handler = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', handler);
+    return () => document.removeEventListener('fullscreenchange', handler);
+  }, []);
+
+  // Next episode auto countdown
+  useEffect(() => {
+    if (nextCountdown === null) return;
+    if (nextCountdown <= 0 && nextEpisode && onSelectEpisode) {
+      setNextCountdown(null);
+      onSelectEpisode(nextEpisode);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setNextCountdown((c) => (c !== null ? c - 1 : null));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [nextCountdown, nextEpisode, onSelectEpisode]);
+
+  const togglePlay = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) v.play().catch(() => {});
+    else v.pause();
+    scheduleHideHud();
+  };
+
+  const seekBy = (delta: number) => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.currentTime = Math.max(0, Math.min(duration || v.duration || 0, v.currentTime + delta));
+    scheduleHideHud();
+  };
+
+  const switchModePreserveTime = (nextMode: PlayerMode, burnSub: number | null = null) => {
+    const v = videoRef.current;
+    if (v && Number.isFinite(v.currentTime) && v.currentTime > 1) {
+      seekOnReadyRef.current = v.currentTime;
+    }
+    setBurnSubIdx(burnSub);
+    setMode(nextMode);
+    setDrawer('none');
+  };
+
+  const toggleFullscreen = () => {
+    if (!containerRef.current) return;
+    if (!document.fullscreenElement) {
+      containerRef.current.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  };
+
+  const activeCues = useMemo(
+    () => findActiveCues(vttCues, currentTime, subOffsetSec),
+    [vttCues, currentTime, subOffsetSec]
+  );
+
+  const subFontClass =
+    subSize === 'sm'
+      ? 'text-base md:text-lg'
+      : subSize === 'md'
+        ? 'text-xl md:text-2xl'
+        : subSize === 'lg'
+          ? 'text-2xl md:text-3xl'
+          : 'text-3xl md:text-4xl';
+
+  const subBottomClass =
+    subBottom === 'low'
+      ? 'bottom-5 md:bottom-7'
+      : subBottom === 'mid'
+        ? 'bottom-14 md:bottom-20'
+        : 'bottom-24 md:bottom-32';
+
+  const videoStats = useMemo(() => {
+    const v = videoRef.current as (HTMLVideoElement & {
+      getVideoPlaybackQuality?: () => { droppedVideoFrames: number; totalVideoFrames: number };
+    }) | null;
+    if (!v) return null;
+    const q = v.getVideoPlaybackQuality?.();
+    return {
+      width: v.videoWidth,
+      height: v.videoHeight,
+      dropped: q?.droppedVideoFrames ?? 0,
+      total: q?.totalVideoFrames ?? 0,
+      bufferedAhead: Math.max(0, bufferedSec - currentTime).toFixed(1),
+    };
+  }, [diagTick, bufferedSec, currentTime]);
+
+  const titleText =
+    item.Type === 'Episode'
+      ? `${item.SeriesName || ''} · S${item.ParentIndexNumber ?? 1}E${item.IndexNumber ?? 1} ${item.Name}`
+      : item.Name;
+
+  return (
+    <div
+      ref={containerRef}
+      onMouseMove={scheduleHideHud}
+      onClick={scheduleHideHud}
+      className="fixed inset-0 z-40 flex flex-col bg-black select-none"
+    >
+      {/* Video Element */}
+      <video
+        ref={videoRef}
+        playsInline
+        preload="auto"
+        onClick={(e) => {
+          e.stopPropagation();
+          if (drawer !== 'none') {
+            setDrawer('none');
+            return;
+          }
+          setShowHud((v) => !v);
+        }}
+        onPlay={() => {
+          setPlaying(true);
+          setBuffering(false);
+        }}
+        onPause={() => setPlaying(false)}
+        onWaiting={() => setBuffering(true)}
+        onPlaying={() => setBuffering(false)}
+        onCanPlay={() => setBuffering(false)}
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget;
+          setCurrentTime(v.currentTime);
+          if (v.duration && Number.isFinite(v.duration)) {
+            setDuration(v.duration);
+          }
+          if (v.buffered.length > 0) {
+            setBufferedSec(v.buffered.end(v.buffered.length - 1));
+          }
+        }}
+        onEnded={() => {
+          setPlaying(false);
+          if (nextEpisode && onSelectEpisode) {
+            setNextCountdown(5);
+          }
+        }}
+        onError={() => {
+          setBuffering(false);
+          if (mode === 'direct') {
+            setVideoError('直链原画播放失败（可能是车机浏览器不支持该编码或网络波动）');
+          } else {
+            setVideoError('兼容模式视频流加载失败，请重试');
+          }
+        }}
+        className="h-full w-full bg-black object-contain"
+      />
+
+      {/* Custom Car-Screen Subtitle Overlay */}
+      {activeCues.length > 0 && burnSubIdx === null && (
+        <div
+          className={`pointer-events-none absolute left-4 right-4 z-20 flex flex-col items-center text-center transition-all ${subBottomClass}`}
+        >
+          {activeCues.map((cue, idx) => (
+            <div
+              key={`${cue.start}-${idx}`}
+              className={`max-w-4xl whitespace-pre-line rounded-xl px-4 py-1.5 font-semibold leading-snug text-white ${subFontClass} ${
+                subBg
+                  ? 'bg-black/70 shadow-lg backdrop-blur-sm'
+                  : 'drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]'
+              }`}
+              style={{ textShadow: '0 2px 6px rgba(0,0,0,0.95)' }}
+            >
+              {cue.text}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Buffering Spinner */}
+      {(loadingInfo || buffering) && !videoError && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-3">
+          <div className="h-12 w-12 animate-spin rounded-full border-4 border-white/20 border-t-sky-400" />
+          <div className="rounded-full bg-black/70 px-4 py-1.5 text-xs font-medium text-slate-200">
+            {loadingInfo
+              ? '正在读取影片信息...'
+              : mode === 'direct'
+                ? '正在连接直链高速缓冲...'
+                : 'Emby 核显流缓冲中...'}
+          </div>
+        </div>
+      )}
+
+      {/* Error Recovery Overlay */}
+      {videoError && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute inset-0 z-30 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-rose-500/30 bg-[#111827] p-6 text-center shadow-2xl">
+            <AlertCircle className="mx-auto h-12 w-12 text-rose-400" />
+            <h3 className="mt-3 text-lg font-bold text-white">播放遇到阻断</h3>
+            <p className="mt-2 text-sm text-slate-300">{videoError}</p>
+            <div className="mt-5 flex flex-col gap-2.5">
+              {mode === 'direct' && (
+                <button
+                  type="button"
+                  onClick={() => switchModePreserveTime('1080p8m')}
+                  className="flex h-12 items-center justify-center gap-2 rounded-xl bg-sky-500 font-bold text-slate-950 hover:bg-sky-400"
+                >
+                  <Cpu className="h-4 w-4" />
+                  切换 Emby 核显兼容模式 (1080P 8M)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => switchModePreserveTime(mode, burnSubIdx)}
+                className="flex h-11 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-sm font-medium text-white hover:bg-white/10"
+              >
+                重试当前模式
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex h-11 items-center justify-center rounded-xl text-sm text-slate-400 hover:text-white"
+              >
+                返回详情页
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Next Episode Countdown */}
+      {nextCountdown !== null && nextEpisode && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute bottom-28 right-6 z-30 flex items-center gap-3 rounded-2xl border border-white/15 bg-[#101827]/95 p-4 shadow-2xl backdrop-blur-xl"
+        >
+          <div>
+            <div className="text-xs text-slate-400">{nextCountdown} 秒后自动播放下一集</div>
+            <div className="mt-0.5 text-sm font-semibold text-white">{nextEpisode.Name}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setNextCountdown(null);
+              onSelectEpisode?.(nextEpisode);
+            }}
+            className="h-10 rounded-xl bg-sky-500 px-3.5 text-xs font-bold text-slate-950"
+          >
+            立即播放
+          </button>
+          <button
+            type="button"
+            onClick={() => setNextCountdown(null)}
+            className="h-10 rounded-xl bg-white/10 px-3 text-xs text-slate-300"
+          >
+            取消
+          </button>
+        </div>
+      )}
+
+      {/* Live Diagnostic Stats Float */}
+      {showStats && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute left-4 top-20 z-30 w-72 rounded-2xl border border-white/15 bg-black/80 p-3.5 text-xs text-slate-200 backdrop-blur-xl"
+        >
+          <div className="mb-2 flex items-center justify-between font-semibold text-sky-300">
+            <span>实时播放诊断</span>
+            <button type="button" onClick={() => setShowStats(false)}>
+              <X className="h-4 w-4 text-slate-400" />
+            </button>
+          </div>
+          <div className="space-y-1 font-mono text-[11px]">
+            <div>模式: {MODE_META[mode].label}</div>
+            <div>
+              源编码: {source?.videoStream?.codec?.toUpperCase() || '?'} /{' '}
+              {source?.audioStreams.find((a) => a.index === selectedAudioIdx)?.codec?.toUpperCase() || '?'}
+            </div>
+            <div>
+              实际渲染: {videoStats?.width || 0}×{videoStats?.height || 0}
+            </div>
+            <div>前向缓冲: {videoStats?.bufferedAhead || '0.0'} s</div>
+            <div>
+              掉帧统计: {videoStats?.dropped ?? 0} / {videoStats?.total ?? 0}
+            </div>
+            <div>
+              字幕: {burnSubIdx !== null ? '后端烧录' : selectedSubIdx !== null ? `${vttCues.length} 条已缓存` : '已关闭'}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Top HUD */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-3 bg-gradient-to-b from-black/85 via-black/45 to-transparent px-4 py-3.5 transition-opacity duration-300 md:px-6 ${
+          showHud ? 'opacity-100' : 'pointer-events-none opacity-0'
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-bold text-white md:text-base">{titleText}</div>
+            <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-300">
+              <span className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-medium ${MODE_META[mode].color}`}>
+                {MODE_META[mode].short}
+              </span>
+              {source?.videoStream && (
+                <span>
+                  {source.videoStream.width}×{source.videoStream.height} ·{' '}
+                  {source.videoStream.codec.toUpperCase()}
+                </span>
+              )}
+              {subLoading && <span className="text-sky-300">字幕加载中...</span>}
+              {subError && <span className="text-amber-300">字幕: {subError}</span>}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowStats((s) => !s)}
+            className={`inline-flex h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-medium transition ${
+              showStats ? 'bg-sky-500 text-slate-950' : 'bg-white/10 text-slate-200 hover:bg-white/20'
+            }`}
+          >
+            <Gauge className="h-4 w-4" />
+            <span className="hidden sm:inline">实时诊断</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenProbe}
+            className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs font-medium text-sky-200 hover:bg-white/20"
+          >
+            <Activity className="h-4 w-4 text-sky-400" />
+            <span className="hidden sm:inline">车机自检</span>
+          </button>
+
+          {episodes.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setDrawer(drawer === 'episodes' ? 'none' : 'episodes')}
+              className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs font-medium text-white hover:bg-white/20"
+            >
+              <ListVideo className="h-4 w-4" />
+              <span>选集</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Center Transport Buttons (Big Car Touch Targets) */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-10 transition-opacity duration-300 ${
+          showHud && !videoError ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => seekBy(-15)}
+          className={`flex h-14 w-14 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md hover:bg-black/75 active:scale-95 ${
+            showHud && !videoError ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
+          title="后退 15 秒"
+        >
+          <RotateCcw className="h-6 w-6" />
+        </button>
+
+        <button
+          type="button"
+          onClick={togglePlay}
+          className={`flex h-18 w-18 items-center justify-center rounded-full bg-sky-500 text-slate-950 shadow-2xl shadow-sky-500/30 hover:bg-sky-400 active:scale-95 ${
+            showHud && !videoError ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
+        >
+          {playing ? <Pause className="h-8 w-8 fill-current" /> : <Play className="ml-1 h-8 w-8 fill-current" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => seekBy(15)}
+          className={`flex h-14 w-14 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md hover:bg-black/75 active:scale-95 ${
+            showHud && !videoError ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
+          title="快进 15 秒"
+        >
+          <RotateCw className="h-6 w-6" />
+        </button>
+      </div>
+
+      {/* Bottom HUD */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-4 pb-4 pt-10 transition-opacity duration-300 md:px-6 ${
+          showHud ? 'opacity-100' : 'pointer-events-none opacity-0'
+        }`}
+      >
+        {/* Seek bar */}
+        <div className="mb-3 flex items-center gap-3">
+          <span className="w-14 text-right font-mono text-xs text-slate-200">
+            {formatSeconds(currentTime)}
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={duration || 100}
+            step={0.5}
+            value={Math.min(currentTime, duration || 100)}
+            onChange={(e) => {
+              const target = Number(e.target.value);
+              setCurrentTime(target);
+              if (videoRef.current) videoRef.current.currentTime = target;
+            }}
+            className="h-2 flex-1 cursor-pointer accent-sky-400"
+          />
+          <span className="w-14 font-mono text-xs text-slate-400">
+            {formatSeconds(duration)}
+          </span>
+        </div>
+
+        {/* Action Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setDrawer(drawer === 'mode' ? 'none' : 'mode')}
+              className={`inline-flex h-11 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold ${MODE_META[mode].color}`}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              {MODE_META[mode].label}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDrawer(drawer === 'subtitles' ? 'none' : 'subtitles')}
+              className="inline-flex h-11 items-center gap-2 rounded-xl bg-white/10 px-3.5 text-xs font-medium text-white hover:bg-white/20"
+            >
+              <Captions className="h-4 w-4 text-sky-400" />
+              字幕
+            </button>
+
+            {source && source.audioStreams.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setDrawer(drawer === 'audio' ? 'none' : 'audio')}
+                className="inline-flex h-11 items-center gap-2 rounded-xl bg-white/10 px-3.5 text-xs font-medium text-white hover:bg-white/20"
+              >
+                <Volume2 className="h-4 w-4 text-emerald-400" />
+                音轨
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const speeds = [1, 1.25, 1.5, 2];
+                const next = speeds[(speeds.indexOf(playbackRate) + 1) % speeds.length];
+                setPlaybackRate(next);
+                if (videoRef.current) videoRef.current.playbackRate = next;
+              }}
+              className="h-11 rounded-xl bg-white/10 px-3.5 font-mono text-xs font-semibold text-white hover:bg-white/20"
+            >
+              {playbackRate}x
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20"
+            >
+              {isFullscreen ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Side / Bottom Drawers */}
+      {drawer !== 'none' && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute bottom-24 right-4 z-30 w-80 max-w-[calc(100vw-2rem)] max-h-[65vh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0f172a]/95 p-4 shadow-2xl backdrop-blur-xl"
+        >
+          <div className="mb-3 flex items-center justify-between">
+            <span className="text-sm font-bold text-white">
+              {drawer === 'mode'
+                ? '切换播放模式'
+                : drawer === 'subtitles'
+                  ? '字幕与样式设置'
+                  : drawer === 'audio'
+                    ? '选择音轨'
+                    : '选集列表'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setDrawer('none')}
+              className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {drawer === 'mode' && (
+            <div className="space-y-2">
+              {(['direct', 'remux', '1080p8m', '1080p4m', '720p4m'] as PlayerMode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => switchModePreserveTime(m, null)}
+                  className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-3 text-left text-xs font-medium transition ${
+                    mode === m
+                      ? 'border-sky-400 bg-sky-500/20 text-white'
+                      : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  <span>{MODE_META[m].label}</span>
+                  {mode === m && <span className="text-sky-300">当前</span>}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {drawer === 'subtitles' && (
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSubIdx(null);
+                    if (burnSubIdx !== null) switchModePreserveTime(mode, null);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-xs ${
+                    selectedSubIdx === null && burnSubIdx === null
+                      ? 'bg-sky-500/25 text-sky-200 font-semibold'
+                      : 'bg-white/5 text-slate-300'
+                  }`}
+                >
+                  <span>关闭字幕</span>
+                </button>
+
+                {source?.subtitleStreams.map((sub) => {
+                  const isActive =
+                    (sub.isGraphical && burnSubIdx === sub.index) ||
+                    (!sub.isGraphical && selectedSubIdx === sub.index && burnSubIdx === null);
+                  const tag = sub.isGraphical
+                    ? '[图形字幕-需兼容烧录]'
+                    : sub.isExternal
+                      ? '[外挂]'
+                      : '[内封-自动缓存]';
+
+                  return (
+                    <button
+                      key={sub.index}
+                      type="button"
+                      onClick={() => {
+                        if (sub.isGraphical) {
+                          const targetMode = mode === 'direct' ? '1080p8m' : mode;
+                          switchModePreserveTime(targetMode, sub.index);
+                        } else {
+                          setSelectedSubIdx(sub.index);
+                          if (burnSubIdx !== null) switchModePreserveTime(mode, null);
+                        }
+                      }}
+                      className={`flex w-full flex-col rounded-xl px-3 py-2.5 text-left text-xs ${
+                        isActive
+                          ? 'bg-sky-500/25 text-sky-200 font-semibold'
+                          : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      <span className="line-clamp-1">{sub.displayTitle || `字幕 #${sub.index}`}</span>
+                      <span className="mt-0.5 text-[11px] text-slate-400">
+                        {sub.codec.toUpperCase()} · {tag}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Subtitle style settings */}
+              <div className="space-y-3 border-t border-white/10 pt-3">
+                <div>
+                  <div className="mb-1.5 text-[11px] text-slate-400">车机字号</div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(['sm', 'md', 'lg', 'xl'] as const).map((sz, i) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => setSubSize(sz)}
+                        className={`h-9 rounded-lg text-xs ${
+                          subSize === sz ? 'bg-sky-500 text-slate-950 font-bold' : 'bg-white/10 text-slate-300'
+                        }`}
+                      >
+                        {['小', '中', '大', '超大'][i]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1.5 text-[11px] text-slate-400">字幕位置 & 背景框</div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(['low', 'mid', 'high'] as const).map((pos, i) => (
+                      <button
+                        key={pos}
+                        type="button"
+                        onClick={() => setSubBottom(pos)}
+                        className={`h-9 rounded-lg text-xs ${
+                          subBottom === pos ? 'bg-sky-500 text-slate-950 font-bold' : 'bg-white/10 text-slate-300'
+                        }`}
+                      >
+                        {['低', '中', '高'][i]}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setSubBg((b) => !b)}
+                      className={`h-9 rounded-lg text-xs ${
+                        subBg ? 'bg-emerald-500/30 text-emerald-200 font-semibold' : 'bg-white/10 text-slate-300'
+                      }`}
+                    >
+                      黑底
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-400">
+                    <span>时间偏移微调</span>
+                    <span className="font-mono text-sky-300">
+                      {subOffsetSec > 0 ? `+${subOffsetSec.toFixed(1)}s` : `${subOffsetSec.toFixed(1)}s`}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSubOffsetSec((s) => Math.max(-10, Number((s - 0.5).toFixed(1))))}
+                      className="h-9 rounded-lg bg-white/10 text-xs text-white hover:bg-white/20"
+                    >
+                      -0.5s
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSubOffsetSec(0)}
+                      className="h-9 rounded-lg bg-white/10 text-xs text-slate-300 hover:bg-white/20"
+                    >
+                      归零
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSubOffsetSec((s) => Math.min(10, Number((s + 0.5).toFixed(1))))}
+                      className="h-9 rounded-lg bg-white/10 text-xs text-white hover:bg-white/20"
+                    >
+                      +0.5s
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {drawer === 'audio' && (
+            <div className="space-y-2">
+              {source?.audioStreams.map((a) => (
+                <button
+                  key={a.index}
+                  type="button"
+                  onClick={() => {
+                    setSelectedAudioIdx(a.index);
+                    if (mode === 'direct') {
+                      switchModePreserveTime('remux', burnSubIdx);
+                    } else {
+                      switchModePreserveTime(mode, burnSubIdx);
+                    }
+                  }}
+                  className={`flex w-full flex-col rounded-xl px-3.5 py-2.5 text-left text-xs ${
+                    selectedAudioIdx === a.index
+                      ? 'bg-sky-500/25 text-sky-200 font-semibold'
+                      : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  <span>{a.displayTitle || `音轨 #${a.index}`}</span>
+                  <span className="mt-0.5 text-[11px] text-slate-400">
+                    {a.codec.toUpperCase()} · {a.channels || 2} 声道
+                    {mode === 'direct' ? ' (切音轨将自动切为仅转音频模式)' : ''}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {drawer === 'episodes' && (
+            <div className="space-y-1.5">
+              {episodes.map((ep) => (
+                <button
+                  key={ep.Id}
+                  type="button"
+                  onClick={() => {
+                    setDrawer('none');
+                    onSelectEpisode?.(ep);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs ${
+                    ep.Id === item.Id
+                      ? 'bg-sky-500/25 text-sky-200 font-semibold'
+                      : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  <span className="line-clamp-1">
+                    E{ep.IndexNumber ?? '?'} · {ep.Name}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
