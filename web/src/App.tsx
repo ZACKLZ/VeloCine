@@ -7,6 +7,7 @@ import { api } from './lib/api';
 import {
   DEFAULT_USER_PREFERENCES,
   loadDanmuDisplaySettings,
+  savePlaybackRate,
   setPreferredSourceType,
 } from './lib/mediaSource';
 import { loadSavedProbeResult, runClientCapabilityProbe } from './lib/probe';
@@ -79,6 +80,7 @@ export function App() {
         setPreferences(res.preferences);
         setServerDefaults(res.serverDefaults);
         setPreferredSourceType(res.preferences.preferredSourceType);
+        savePlaybackRate(res.preferences.defaultPlaybackRate);
       })
       .catch(() => {});
     return () => {

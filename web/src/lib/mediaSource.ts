@@ -11,11 +11,30 @@ import type {
 
 const PREFERRED_SOURCE_TYPE_KEY = 'velocine_preferred_source_type';
 const DANMU_DISPLAY_KEY = 'velocine_danmu_display_v1';
+const PLAYBACK_RATE_KEY = 'velocine_playback_rate';
+const PLAYER_VOLUME_KEY = 'velocine_player_volume';
+const PLAYER_BRIGHTNESS_KEY = 'velocine_player_brightness';
+const SUBTITLE_STYLE_KEY = 'velocine_subtitle_style_v1';
+
+export const PLAYBACK_SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3] as const;
+
+export interface SubtitleStylePrefs {
+  size: 'sm' | 'md' | 'lg' | 'xl';
+  bg: boolean;
+  bottom: 'low' | 'mid' | 'high';
+}
+
+export const DEFAULT_SUBTITLE_STYLE: SubtitleStylePrefs = {
+  size: 'lg',
+  bg: true,
+  bottom: 'mid',
+};
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   preferredSourceType: 'strm',
   defaultSubtitleLang: 'zh',
   defaultAudioLang: 'default',
+  defaultPlaybackRate: 1,
   danmuSourceMode: 'server',
   customDanmuApiUrl: '',
   customDanmuApiToken: '',
@@ -53,6 +72,106 @@ export function getPreferredSourceType(): PreferredSourceType {
 export function setPreferredSourceType(type: PreferredSourceType): void {
   try {
     localStorage.setItem(PREFERRED_SOURCE_TYPE_KEY, type);
+  } catch {
+    // ignore storage error
+  }
+}
+
+export function getSavedPlaybackRate(): number {
+  try {
+    const raw = localStorage.getItem(PLAYBACK_RATE_KEY);
+    if (raw !== null) {
+      const num = Number(raw);
+      if ((PLAYBACK_SPEED_OPTIONS as readonly number[]).includes(num)) {
+        return num;
+      }
+    }
+  } catch {
+    // ignore storage error
+  }
+  return 1;
+}
+
+export function savePlaybackRate(rate: number): void {
+  try {
+    const valid = (PLAYBACK_SPEED_OPTIONS as readonly number[]).includes(rate) ? rate : 1;
+    localStorage.setItem(PLAYBACK_RATE_KEY, String(valid));
+  } catch {
+    // ignore storage error
+  }
+}
+
+export function getSavedPlayerVolume(): number {
+  try {
+    const raw = localStorage.getItem(PLAYER_VOLUME_KEY);
+    if (raw !== null) {
+      const num = Number(raw);
+      if (Number.isFinite(num)) {
+        return Math.max(0, Math.min(1, num));
+      }
+    }
+  } catch {
+    // ignore storage error
+  }
+  return 1;
+}
+
+export function savePlayerVolume(vol: number): void {
+  try {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 1));
+    localStorage.setItem(PLAYER_VOLUME_KEY, clamped.toFixed(2));
+  } catch {
+    // ignore storage error
+  }
+}
+
+export function getSavedPlayerBrightness(): number {
+  try {
+    const raw = localStorage.getItem(PLAYER_BRIGHTNESS_KEY);
+    if (raw !== null) {
+      const num = Number(raw);
+      if (Number.isFinite(num)) {
+        return Math.max(0.2, Math.min(1, num));
+      }
+    }
+  } catch {
+    // ignore storage error
+  }
+  return 1;
+}
+
+export function savePlayerBrightness(val: number): void {
+  try {
+    const clamped = Math.max(0.2, Math.min(1, Number.isFinite(val) ? val : 1));
+    localStorage.setItem(PLAYER_BRIGHTNESS_KEY, clamped.toFixed(2));
+  } catch {
+    // ignore storage error
+  }
+}
+
+export function loadSubtitleStyle(): SubtitleStylePrefs {
+  try {
+    const raw = localStorage.getItem(SUBTITLE_STYLE_KEY);
+    if (!raw) return { ...DEFAULT_SUBTITLE_STYLE };
+    const parsed = JSON.parse(raw) as Partial<SubtitleStylePrefs>;
+    const size = (['sm', 'md', 'lg', 'xl'] as const).includes(parsed.size as SubtitleStylePrefs['size'])
+      ? (parsed.size as SubtitleStylePrefs['size'])
+      : DEFAULT_SUBTITLE_STYLE.size;
+    const bottom = (['low', 'mid', 'high'] as const).includes(
+      parsed.bottom as SubtitleStylePrefs['bottom']
+    )
+      ? (parsed.bottom as SubtitleStylePrefs['bottom'])
+      : DEFAULT_SUBTITLE_STYLE.bottom;
+    const bg = typeof parsed.bg === 'boolean' ? parsed.bg : DEFAULT_SUBTITLE_STYLE.bg;
+    return { size, bg, bottom };
+  } catch {
+    return { ...DEFAULT_SUBTITLE_STYLE };
+  }
+}
+
+export function saveSubtitleStyle(style: SubtitleStylePrefs): void {
+  try {
+    localStorage.setItem(SUBTITLE_STYLE_KEY, JSON.stringify(style));
   } catch {
     // ignore storage error
   }

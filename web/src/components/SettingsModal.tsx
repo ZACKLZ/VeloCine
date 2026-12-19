@@ -12,7 +12,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { saveDanmuDisplaySettings, setPreferredSourceType } from '../lib/mediaSource';
+import {
+  PLAYBACK_SPEED_OPTIONS,
+  saveDanmuDisplaySettings,
+  savePlaybackRate,
+  setPreferredSourceType,
+} from '../lib/mediaSource';
 import type {
   AudioLangPref,
   DanmuDedupWindowSec,
@@ -117,6 +122,7 @@ export function SettingsModal({
     try {
       const res = await api.updatePreferences(draftPrefs);
       setPreferredSourceType(res.preferences.preferredSourceType);
+      savePlaybackRate(res.preferences.defaultPlaybackRate);
       saveDanmuDisplaySettings(draftDisplay);
       onSaved(res.preferences, res.serverDefaults, draftDisplay);
       setSaveSuccess(true);
@@ -244,6 +250,31 @@ export function SettingsModal({
                       }`}
                     >
                       {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs text-slate-400">默认播放倍速（自动记忆）</div>
+              <div className="flex flex-wrap gap-2">
+                {PLAYBACK_SPEED_OPTIONS.map((rate) => {
+                  const active = draftPrefs.defaultPlaybackRate === rate;
+                  return (
+                    <button
+                      key={rate}
+                      type="button"
+                      onClick={() =>
+                        setDraftPrefs((p) => ({ ...p, defaultPlaybackRate: rate }))
+                      }
+                      className={`h-10 rounded-xl border px-3.5 font-mono text-xs font-semibold transition ${
+                        active
+                          ? 'border-sky-400 bg-sky-500/20 text-white'
+                          : 'border-white/10 bg-black/25 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {rate}x
                     </button>
                   );
                 })}

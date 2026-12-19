@@ -184,6 +184,7 @@ export interface UserPreferences {
   preferredSourceType: PreferredSourceType;
   defaultSubtitleLang: SubtitleLangPref;
   defaultAudioLang: AudioLangPref;
+  defaultPlaybackRate: number;
   danmuSourceMode: DanmuSourceMode;
   customDanmuApiUrl: string;
   customDanmuApiToken: string;

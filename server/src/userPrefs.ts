@@ -11,6 +11,7 @@ export interface UserPreferences {
   preferredSourceType: PreferredSourceType;
   defaultSubtitleLang: SubtitleLangPref;
   defaultAudioLang: AudioLangPref;
+  defaultPlaybackRate: number;
   danmuSourceMode: DanmuSourceMode;
   customDanmuApiUrl: string;
   customDanmuApiToken: string;
@@ -25,6 +26,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   preferredSourceType: 'strm',
   defaultSubtitleLang: 'zh',
   defaultAudioLang: 'default',
+  defaultPlaybackRate: 1,
   danmuSourceMode: 'server',
   customDanmuApiUrl: '',
   customDanmuApiToken: '',
@@ -38,6 +40,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
 const VALID_SOURCE_TYPES = new Set<PreferredSourceType>(['strm', 'local']);
 const VALID_SUBTITLE_PREFS = new Set<SubtitleLangPref>(['zh', 'zh_en', 'en', 'ja', 'default', 'off']);
 const VALID_AUDIO_PREFS = new Set<AudioLangPref>(['default', 'zh', 'en', 'ja', 'ko']);
+const VALID_PLAYBACK_RATES = new Set<number>([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]);
 const VALID_DANMU_MODES = new Set<DanmuSourceMode>(['server', 'custom', 'off']);
 const VALID_DEDUP_WINDOWS = new Set<DanmuDedupWindowSec>([5, 10, 20]);
 
@@ -61,6 +64,9 @@ function normalizePrefs(raw: Partial<UserPreferences> | undefined): UserPreferen
     defaultAudioLang: VALID_AUDIO_PREFS.has(input.defaultAudioLang as AudioLangPref)
       ? (input.defaultAudioLang as AudioLangPref)
       : DEFAULT_USER_PREFERENCES.defaultAudioLang,
+    defaultPlaybackRate: VALID_PLAYBACK_RATES.has(Number(input.defaultPlaybackRate))
+      ? Number(input.defaultPlaybackRate)
+      : DEFAULT_USER_PREFERENCES.defaultPlaybackRate,
     danmuSourceMode: VALID_DANMU_MODES.has(input.danmuSourceMode as DanmuSourceMode)
       ? (input.danmuSourceMode as DanmuSourceMode)
       : DEFAULT_USER_PREFERENCES.danmuSourceMode,

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import Hls from 'hls.js';
 import {
   Activity,
@@ -6,6 +14,7 @@ import {
   ArrowLeft,
   Captions,
   Cpu,
+  FastForward,
   Gauge,
   Layers,
   ListVideo,
@@ -19,20 +28,31 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
+  Sun,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { DanmuOverlay } from './DanmuOverlay';
 import { api, formatSeconds } from '../lib/api';
 import {
+  PLAYBACK_SPEED_OPTIONS,
   formatMediaSourceMeta,
+  getSavedPlaybackRate,
+  getSavedPlayerBrightness,
+  getSavedPlayerVolume,
   isBrowserCompatibleAudioCodec,
+  loadSubtitleStyle,
   pickCompatibleAudioForRemux,
   pickDefaultMediaSource,
   pickPreferredAudio,
   pickPreferredSubtitle,
   processDanmuComments,
   saveDanmuDisplaySettings,
+  savePlaybackRate,
+  savePlayerBrightness,
+  savePlayerVolume,
+  saveSubtitleStyle,
   setPreferredSourceType,
 } from '../lib/mediaSource';
 import { findActiveCues, parseVtt, type VttCue } from '../lib/vtt';
@@ -92,7 +112,29 @@ const MODE_META: Record<PlayerMode, { label: string; short: string; color: strin
   },
 };
 
-type DrawerKind = 'none' | 'mode' | 'version' | 'danmu' | 'subtitles' | 'audio' | 'episodes';
+type DrawerKind = 'none' | 'mode' | 'version' | 'danmu' | 'subtitles' | 'audio' | 'speed' | 'episodes';
+
+type GestureMode = 'pending' | 'seek' | 'volume' | 'brightness' | 'speed_boost';
+
+interface GestureState {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  startTime: number;
+  mode: GestureMode;
+  initialVideoTime: number;
+  pendingSeekTime: number;
+  initialVolume: number;
+  initialBrightness: number;
+}
+
+interface GestureOsdState {
+  kind: 'seek' | 'volume' | 'brightness' | 'tap' | 'speed_boost';
+  label: string;
+  subLabel?: string;
+  percent?: number;
+  icon?: 'seek_back' | 'seek_fwd' | 'play' | 'pause' | 'volume' | 'mute' | 'brightness' | 'speed';
+}
 
 function describeMediaError(err: MediaError | null): string {
   if (!err) return '未知媒体错误';
@@ -126,7 +168,12 @@ export function PlayerOverlay({
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const seekOnReadyRef = useRef<number>(startTicks > 0 ? startTicks / 10_000_000 : 0);
-  const hideTimerRef = useRef<number | null>(null);
+  const gestureRef = useRef<GestureState | null>(null);
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+  const tapTimerRef = useRef<number | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const osdTimerRef = useRef<number | null>(null);
+  const isSpeedBoostingRef = useRef(false);
 
   const [loadingInfo, setLoadingInfo] = useState(true);
   const [mediaSources, setMediaSources] = useState<MediaSource[]>([]);
@@ -142,23 +189,43 @@ export function PlayerOverlay({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [bufferedSec, setBufferedSec] = useState(0);
-  const [playbackRate, setPlaybackRate] = useState(1);
+  const [playbackRate, setPlaybackRate] = useState<number>(() => {
+    const fromPref = Number(preferences.defaultPlaybackRate);
+    if ((PLAYBACK_SPEED_OPTIONS as readonly number[]).includes(fromPref)) {
+      return fromPref;
+    }
+    return getSavedPlaybackRate();
+  });
+  const playbackRateRef = useRef(playbackRate);
+  playbackRateRef.current = playbackRate;
+  const [volume, setVolume] = useState<number>(() => getSavedPlayerVolume());
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
+  const [brightness, setBrightness] = useState<number>(() => getSavedPlayerBrightness());
+  const brightnessRef = useRef(brightness);
+  brightnessRef.current = brightness;
+  const [speedBoostRate, setSpeedBoostRate] = useState<number | null>(null);
+  const [gestureOsd, setGestureOsd] = useState<GestureOsdState | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showHud, setShowHud] = useState(true);
+  const [hudActivityTick, setHudActivityTick] = useState(0);
   const [showStats, setShowStats] = useState(false);
   const [drawer, setDrawer] = useState<DrawerKind>('none');
   const [videoError, setVideoError] = useState<string | null>(null);
   const [videoErrorDetail, setVideoErrorDetail] = useState<string | null>(null);
   const videoErrorRef = useRef<string | null>(null);
   videoErrorRef.current = videoError;
+  const durationRef = useRef(duration);
+  durationRef.current = duration;
 
-  // Subtitle rendering states
+  // Subtitle rendering states (persisted locally)
+  const initialSubStyle = useMemo(() => loadSubtitleStyle(), []);
   const [vttCues, setVttCues] = useState<VttCue[]>([]);
   const [subLoading, setSubLoading] = useState(false);
   const [subError, setSubError] = useState<string | null>(null);
-  const [subSize, setSubSize] = useState<'sm' | 'md' | 'lg' | 'xl'>('lg');
-  const [subBg, setSubBg] = useState(true);
-  const [subBottom, setSubBottom] = useState<'low' | 'mid' | 'high'>('mid');
+  const [subSize, setSubSize] = useState<'sm' | 'md' | 'lg' | 'xl'>(initialSubStyle.size);
+  const [subBg, setSubBg] = useState(initialSubStyle.bg);
+  const [subBottom, setSubBottom] = useState<'low' | 'mid' | 'high'>(initialSubStyle.bottom);
   const [subOffsetSec, setSubOffsetSec] = useState(0);
 
   // Live diagnostics stats
@@ -212,15 +279,72 @@ export function PlayerOverlay({
     return null;
   }, [episodes, item.Id]);
 
-  const scheduleHideHud = useCallback(() => {
-    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
-    setShowHud(true);
-    hideTimerRef.current = window.setTimeout(() => {
-      if (drawer === 'none' && !videoError) {
-        setShowHud(false);
+  const bumpHudActivity = useCallback(() => {
+    setHudActivityTick((t) => t + 1);
+  }, []);
+
+  const flashOsd = useCallback((osd: GestureOsdState, ms = 1100) => {
+    if (osdTimerRef.current) window.clearTimeout(osdTimerRef.current);
+    setGestureOsd(osd);
+    if (ms > 0) {
+      osdTimerRef.current = window.setTimeout(() => {
+        setGestureOsd(null);
+        osdTimerRef.current = null;
+      }, ms);
+    }
+  }, []);
+
+  const clearOsd = useCallback(() => {
+    if (osdTimerRef.current) {
+      window.clearTimeout(osdTimerRef.current);
+      osdTimerRef.current = null;
+    }
+    setGestureOsd(null);
+  }, []);
+
+  // Declarative HUD auto-hide: stays visible when paused, error shown, or any drawer open
+  useEffect(() => {
+    if (!showHud || !playing || drawer !== 'none' || videoError) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setShowHud(false);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [showHud, playing, drawer, videoError, hudActivityTick]);
+
+  // Sync playback rate when account preference updates externally
+  useEffect(() => {
+    const next = Number(preferences.defaultPlaybackRate);
+    if ((PLAYBACK_SPEED_OPTIONS as readonly number[]).includes(next) && next !== playbackRateRef.current) {
+      setPlaybackRate(next);
+      playbackRateRef.current = next;
+      if (videoRef.current && !isSpeedBoostingRef.current) {
+        videoRef.current.playbackRate = next;
       }
-    }, 4500);
-  }, [drawer, videoError]);
+    }
+  }, [preferences.defaultPlaybackRate]);
+
+  // Apply saved volume on mount
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.volume = volumeRef.current;
+    }
+  }, []);
+
+  // Persist subtitle style locally
+  useEffect(() => {
+    saveSubtitleStyle({ size: subSize, bg: subBg, bottom: subBottom });
+  }, [subSize, subBg, subBottom]);
+
+  // Cleanup gesture/OSD timers on unmount
+  useEffect(() => {
+    return () => {
+      if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+      if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
+      if (osdTimerRef.current) window.clearTimeout(osdTimerRef.current);
+    };
+  }, []);
 
   const altSource = useMemo(() => {
     if (mediaSources.length <= 1 || !source) return null;
@@ -389,7 +513,8 @@ export function PlayerOverlay({
         }
         seekOnReadyRef.current = 0;
       }
-      video.playbackRate = playbackRate;
+      video.volume = volumeRef.current;
+      video.playbackRate = isSpeedBoostingRef.current ? (playbackRateRef.current >= 2 ? 3 : 2) : playbackRateRef.current;
       video.play().catch(() => {});
     };
 
@@ -594,20 +719,55 @@ export function PlayerOverlay({
     return () => window.clearTimeout(timer);
   }, [nextCountdown, nextEpisode, onSelectEpisode]);
 
-  const togglePlay = () => {
+  const togglePlay = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) v.play().catch(() => {});
     else v.pause();
-    scheduleHideHud();
-  };
+    bumpHudActivity();
+  }, [bumpHudActivity]);
 
-  const seekBy = (delta: number) => {
+  const seekBy = useCallback(
+    (delta: number) => {
+      const v = videoRef.current;
+      if (!v) return;
+      const maxDur = durationRef.current || v.duration || 0;
+      const target = Math.max(0, Math.min(maxDur || v.currentTime + delta, v.currentTime + delta));
+      v.currentTime = target;
+      setCurrentTime(target);
+      bumpHudActivity();
+    },
+    [bumpHudActivity]
+  );
+
+  const applyVolume = useCallback((nextVol: number, persist: boolean) => {
+    const clamped = Math.max(0, Math.min(1, nextVol));
+    setVolume(clamped);
+    volumeRef.current = clamped;
     const v = videoRef.current;
-    if (!v) return;
-    v.currentTime = Math.max(0, Math.min(duration || v.duration || 0, v.currentTime + delta));
-    scheduleHideHud();
-  };
+    if (v) {
+      v.volume = clamped;
+      if (clamped > 0 && v.muted) v.muted = false;
+    }
+    if (persist) savePlayerVolume(clamped);
+  }, []);
+
+  const applyBrightness = useCallback((nextBright: number, persist: boolean) => {
+    const clamped = Math.max(0.2, Math.min(1, nextBright));
+    setBrightness(clamped);
+    brightnessRef.current = clamped;
+    if (persist) savePlayerBrightness(clamped);
+  }, []);
+
+  const endSpeedBoost = useCallback(() => {
+    if (!isSpeedBoostingRef.current) return;
+    isSpeedBoostingRef.current = false;
+    setSpeedBoostRate(null);
+    if (videoRef.current) {
+      videoRef.current.playbackRate = playbackRateRef.current;
+    }
+    clearOsd();
+  }, [clearOsd]);
 
   const switchModePreserveTime = (nextMode: PlayerMode, burnSub: number | null = null) => {
     const v = videoRef.current;
@@ -696,36 +856,55 @@ export function PlayerOverlay({
     onDanmuDisplayChange(next);
   };
 
-  const updateDanmuPrefQuick = async (patch: Partial<UserPreferences>) => {
-    const optimistic = { ...preferences, ...patch };
-    onPreferencesUpdated(optimistic);
-    try {
-      const res = await api.updatePreferences(patch);
-      onPreferencesUpdated(res.preferences);
-    } catch {
-      // keep optimistic update in UI
-    }
-    if (
-      patch.danmuConvertToSimplified !== undefined &&
-      danmuMatchInfo?.episodeId &&
-      danmuSourceAvailable
-    ) {
-      setDanmuLoading(true);
+  const updateDanmuPrefQuick = useCallback(
+    async (patch: Partial<UserPreferences>) => {
+      const optimistic = { ...preferences, ...patch };
+      onPreferencesUpdated(optimistic);
       try {
-        const data = await api.getDanmuComments(
-          danmuMatchInfo.episodeId,
-          patch.danmuConvertToSimplified
-        );
-        setDanmuComments(data.comments || []);
+        const res = await api.updatePreferences(patch);
+        onPreferencesUpdated(res.preferences);
       } catch {
-        // ignore
-      } finally {
-        setDanmuLoading(false);
+        // keep optimistic update in UI
       }
-    }
-  };
+      if (
+        patch.danmuConvertToSimplified !== undefined &&
+        danmuMatchInfo?.episodeId &&
+        danmuSourceAvailable
+      ) {
+        setDanmuLoading(true);
+        try {
+          const data = await api.getDanmuComments(
+            danmuMatchInfo.episodeId,
+            patch.danmuConvertToSimplified
+          );
+          setDanmuComments(data.comments || []);
+        } catch {
+          // ignore
+        } finally {
+          setDanmuLoading(false);
+        }
+      }
+    },
+    [preferences, onPreferencesUpdated, danmuMatchInfo?.episodeId, danmuSourceAvailable]
+  );
 
-  const toggleFullscreen = () => {
+  const selectPlaybackRate = useCallback(
+    (next: number) => {
+      setPlaybackRate(next);
+      playbackRateRef.current = next;
+      savePlaybackRate(next);
+      if (videoRef.current && !isSpeedBoostingRef.current) {
+        videoRef.current.playbackRate = next;
+      }
+      setDrawer('none');
+      bumpHudActivity();
+      flashOsd({ kind: 'tap', label: `倍速 ${next}x`, subLabel: '已记忆', icon: 'speed' }, 1200);
+      updateDanmuPrefQuick({ defaultPlaybackRate: next });
+    },
+    [bumpHudActivity, flashOsd, updateDanmuPrefQuick]
+  );
+
+  const toggleFullscreen = useCallback(() => {
     const el = containerRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> }) | null;
     const vid = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
     const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => Promise<void> };
@@ -743,7 +922,323 @@ export function PlayerOverlay({
     } else if (doc.webkitExitFullscreen) {
       doc.webkitExitFullscreen().catch(() => {});
     }
+    bumpHudActivity();
+  }, [bumpHudActivity]);
+
+  // Unified pointer gesture handlers (tap, double-tap, horizontal seek, left brightness, right volume, long-press 2x)
+  const handleGesturePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (videoError) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (gestureRef.current) return;
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if browser refuses capture
+    }
+
+    const v = videoRef.current;
+    gestureRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startTime: Date.now(),
+      mode: 'pending',
+      initialVideoTime: v?.currentTime || 0,
+      pendingSeekTime: v?.currentTime || 0,
+      initialVolume: volumeRef.current,
+      initialBrightness: brightnessRef.current,
+    };
+
+    if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
+    if (drawer === 'none' && playing) {
+      longPressTimerRef.current = window.setTimeout(() => {
+        const g = gestureRef.current;
+        if (!g || g.mode !== 'pending') return;
+        const vid = videoRef.current;
+        if (!vid || vid.paused) return;
+        g.mode = 'speed_boost';
+        isSpeedBoostingRef.current = true;
+        const boost = playbackRateRef.current >= 2 ? 3 : 2;
+        setSpeedBoostRate(boost);
+        vid.playbackRate = boost;
+      }, 450);
+    }
   };
+
+  const handleGesturePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const g = gestureRef.current;
+    if (!g || g.pointerId !== e.pointerId) return;
+
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+
+    if (g.mode === 'speed_boost') {
+      return;
+    }
+
+    if (g.mode === 'pending') {
+      if (drawer !== 'none') return;
+      if (absX < 18 && absY < 18) return;
+
+      if (longPressTimerRef.current) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+
+      if (absX >= absY * 1.15) {
+        g.mode = 'seek';
+      } else if (absY >= absX * 1.15) {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const isRightHalf = g.startX >= rect.left + rect.width * 0.5;
+        g.mode = isRightHalf ? 'volume' : 'brightness';
+      } else {
+        return;
+      }
+    }
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const w = Math.max(1, rect.width);
+    const h = Math.max(1, rect.height);
+
+    if (g.mode === 'seek') {
+      const totalDur = durationRef.current || videoRef.current?.duration || 0;
+      const spanSec = Math.min(180, Math.max(90, (totalDur || 1200) * 0.12));
+      const deltaSec = (dx / w) * spanSec;
+      const target = Math.max(
+        0,
+        Math.min(totalDur > 0 ? totalDur : g.initialVideoTime + deltaSec, g.initialVideoTime + deltaSec)
+      );
+      g.pendingSeekTime = target;
+      const actualDelta = Math.round(target - g.initialVideoTime);
+      const sign = actualDelta >= 0 ? '+' : '';
+      flashOsd(
+        {
+          kind: 'seek',
+          label: `${formatSeconds(target)}${totalDur > 0 ? ` / ${formatSeconds(totalDur)}` : ''}`,
+          subLabel: `${sign}${actualDelta}s`,
+          percent: totalDur > 0 ? (target / totalDur) * 100 : undefined,
+          icon: actualDelta >= 0 ? 'seek_fwd' : 'seek_back',
+        },
+        0
+      );
+    } else if (g.mode === 'volume') {
+      const delta = -dy / (h * 0.55);
+      const nextVol = Math.max(0, Math.min(1, g.initialVolume + delta));
+      applyVolume(nextVol, false);
+      const pct = Math.round(nextVol * 100);
+      flashOsd(
+        {
+          kind: 'volume',
+          label: `音量 ${pct}%`,
+          percent: pct,
+          icon: pct === 0 ? 'mute' : 'volume',
+        },
+        0
+      );
+    } else if (g.mode === 'brightness') {
+      const delta = -dy / (h * 0.55);
+      const nextBright = Math.max(0.2, Math.min(1, g.initialBrightness + delta));
+      applyBrightness(nextBright, false);
+      const pct = Math.round(nextBright * 100);
+      flashOsd(
+        {
+          kind: 'brightness',
+          label: `亮度 ${pct}%`,
+          percent: pct,
+          icon: 'brightness',
+        },
+        0
+      );
+    }
+  };
+
+  const finishGesturePointer = (e: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const g = gestureRef.current;
+    if (!g || g.pointerId !== e.pointerId) return;
+    gestureRef.current = null;
+
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+
+    if (g.mode === 'speed_boost') {
+      endSpeedBoost();
+      return;
+    }
+
+    if (g.mode === 'seek') {
+      if (!cancelled && videoRef.current) {
+        videoRef.current.currentTime = g.pendingSeekTime;
+        setCurrentTime(g.pendingSeekTime);
+      }
+      flashOsd(
+        {
+          kind: 'seek',
+          label: formatSeconds(g.pendingSeekTime),
+          icon: g.pendingSeekTime >= g.initialVideoTime ? 'seek_fwd' : 'seek_back',
+        },
+        550
+      );
+      bumpHudActivity();
+      return;
+    }
+
+    if (g.mode === 'volume') {
+      savePlayerVolume(volumeRef.current);
+      flashOsd(
+        {
+          kind: 'volume',
+          label: `音量 ${Math.round(volumeRef.current * 100)}%`,
+          percent: Math.round(volumeRef.current * 100),
+          icon: volumeRef.current === 0 ? 'mute' : 'volume',
+        },
+        550
+      );
+      return;
+    }
+
+    if (g.mode === 'brightness') {
+      savePlayerBrightness(brightnessRef.current);
+      flashOsd(
+        {
+          kind: 'brightness',
+          label: `亮度 ${Math.round(brightnessRef.current * 100)}%`,
+          percent: Math.round(brightnessRef.current * 100),
+          icon: 'brightness',
+        },
+        550
+      );
+      return;
+    }
+
+    if (cancelled) return;
+
+    // Closing drawer on tap happens immediately without double-tap delay
+    if (drawer !== 'none') {
+      setDrawer('none');
+      setShowHud(true);
+      bumpHudActivity();
+      lastTapRef.current = null;
+      return;
+    }
+
+    // Single vs Double tap detection
+    const now = Date.now();
+    const prev = lastTapRef.current;
+    const isDoubleTap =
+      prev !== null &&
+      now - prev.time < 260 &&
+      Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 60;
+
+    if (isDoubleTap) {
+      if (tapTimerRef.current) {
+        window.clearTimeout(tapTimerRef.current);
+        tapTimerRef.current = null;
+      }
+      lastTapRef.current = null;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+      if (relX < 0.3) {
+        seekBy(-15);
+        flashOsd({ kind: 'tap', label: '« 后退 15 秒', icon: 'seek_back' }, 900);
+      } else if (relX > 0.7) {
+        seekBy(15);
+        flashOsd({ kind: 'tap', label: '快进 15 秒 »', icon: 'seek_fwd' }, 900);
+      } else {
+        const wasPaused = videoRef.current?.paused ?? !playing;
+        togglePlay();
+        flashOsd(
+          {
+            kind: 'tap',
+            label: wasPaused ? '继续播放' : '已暂停',
+            icon: wasPaused ? 'play' : 'pause',
+          },
+          900
+        );
+      }
+      return;
+    }
+
+    lastTapRef.current = { time: now, x: e.clientX, y: e.clientY };
+    if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+    tapTimerRef.current = window.setTimeout(() => {
+      tapTimerRef.current = null;
+      setShowHud((v) => !v);
+      bumpHudActivity();
+    }, 220);
+  };
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'select' || tag === 'textarea' || target?.isContentEditable) {
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        const wasPaused = videoRef.current?.paused ?? !playing;
+        togglePlay();
+        setShowHud(true);
+        flashOsd(
+          {
+            kind: 'tap',
+            label: wasPaused ? '继续播放' : '已暂停',
+            icon: wasPaused ? 'play' : 'pause',
+          },
+          800
+        );
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seekBy(-10);
+        flashOsd({ kind: 'tap', label: '« 后退 10 秒', icon: 'seek_back' }, 800);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seekBy(10);
+        flashOsd({ kind: 'tap', label: '快进 10 秒 »', icon: 'seek_fwd' }, 800);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const nextVol = Math.min(1, Number((volumeRef.current + 0.1).toFixed(2)));
+        applyVolume(nextVol, true);
+        const pct = Math.round(nextVol * 100);
+        flashOsd({ kind: 'volume', label: `音量 ${pct}%`, percent: pct, icon: 'volume' }, 900);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const nextVol = Math.max(0, Number((volumeRef.current - 0.1).toFixed(2)));
+        applyVolume(nextVol, true);
+        const pct = Math.round(nextVol * 100);
+        flashOsd(
+          { kind: 'volume', label: `音量 ${pct}%`, percent: pct, icon: pct === 0 ? 'mute' : 'volume' },
+          900
+        );
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        if (drawer !== 'none') {
+          setDrawer('none');
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [playing, drawer, togglePlay, seekBy, applyVolume, toggleFullscreen, onClose, flashOsd]);
 
   const activeCues = useMemo(
     () => findActiveCues(vttCues, currentTime, subOffsetSec),
@@ -789,28 +1284,35 @@ export function PlayerOverlay({
   return (
     <div
       ref={containerRef}
-      onMouseMove={scheduleHideHud}
-      onClick={scheduleHideHud}
+      onPointerMove={(e) => {
+        if (e.pointerType === 'mouse' && (Math.abs(e.movementX) > 2 || Math.abs(e.movementY) > 2)) {
+          setShowHud(true);
+          bumpHudActivity();
+        }
+      }}
       className="fixed inset-0 z-40 flex flex-col bg-black select-none"
     >
-      {/* Video Element */}
+      {/* Video Element (z-0, non-interactive so native video never hijacks car-screen taps) */}
       <video
         ref={videoRef}
         playsInline
         preload="auto"
-        onClick={(e) => {
-          e.stopPropagation();
-          if (drawer !== 'none') {
-            setDrawer('none');
-            return;
-          }
-          setShowHud((v) => !v);
+        onLoadedMetadata={(e) => {
+          const v = e.currentTarget;
+          v.volume = volumeRef.current;
+          v.playbackRate = isSpeedBoostingRef.current ? (playbackRateRef.current >= 2 ? 3 : 2) : playbackRateRef.current;
         }}
-        onPlay={() => {
+        onPlay={(e) => {
+          const v = e.currentTarget;
+          v.volume = volumeRef.current;
+          v.playbackRate = isSpeedBoostingRef.current ? (playbackRateRef.current >= 2 ? 3 : 2) : playbackRateRef.current;
           setPlaying(true);
           setBuffering(false);
         }}
-        onPause={() => setPlaying(false)}
+        onPause={() => {
+          endSpeedBoost();
+          setPlaying(false);
+        }}
         onWaiting={() => setBuffering(true)}
         onPlaying={() => setBuffering(false)}
         onCanPlay={() => setBuffering(false)}
@@ -825,6 +1327,7 @@ export function PlayerOverlay({
           }
         }}
         onEnded={() => {
+          endSpeedBoost();
           setPlaying(false);
           if (nextEpisode && onSelectEpisode) {
             setNextCountdown(5);
@@ -833,6 +1336,7 @@ export function PlayerOverlay({
         onError={(e) => {
           const v = e.currentTarget;
           if (!v.currentSrc && !v.getAttribute('src')) return;
+          endSpeedBoost();
           setBuffering(false);
           const errMsg = describeMediaError(v.error);
           const srcTag = source ? `${source.isStrm ? 'STRM直链' : 'NAS本地'} · ${source.container?.toUpperCase() || '?'}` : '';
@@ -844,24 +1348,24 @@ export function PlayerOverlay({
             setVideoError('兼容模式视频流加载失败，请重试');
           }
         }}
-        className="h-full w-full bg-black object-contain"
+        className="pointer-events-none z-0 h-full w-full bg-black object-contain"
       />
 
-      {/* Canvas Danmu Overlay */}
+      {/* Canvas Danmu Overlay (z-10) */}
       <DanmuOverlay
         videoRef={videoRef}
         comments={processedDanmuComments}
         enabled={danmuEnabled && preferences.danmuSourceMode !== 'off'}
         playing={playing}
-        playbackRate={playbackRate}
+        playbackRate={speedBoostRate ?? playbackRate}
         offsetSec={danmuOffsetSec}
         style={danmuDisplay}
       />
 
-      {/* Custom Car-Screen Subtitle Overlay */}
+      {/* Custom Car-Screen Subtitle Overlay (z-[12]) */}
       {activeCues.length > 0 && burnSubIdx === null && (
         <div
-          className={`pointer-events-none absolute left-4 right-4 z-20 flex flex-col items-center text-center transition-all ${subBottomClass}`}
+          className={`pointer-events-none absolute left-4 right-4 z-[12] flex flex-col items-center text-center transition-all ${subBottomClass}`}
         >
           {activeCues.map((cue, idx) => (
             <div
@@ -876,6 +1380,65 @@ export function PlayerOverlay({
               {cue.text}
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Zero-GPU-Cost Software Brightness Dimming Overlay (z-[14]) */}
+      <div
+        className="pointer-events-none absolute inset-0 z-[14] bg-black transition-opacity duration-75"
+        style={{ opacity: Math.max(0, Math.min(0.8, 1 - brightness)) }}
+      />
+
+      {/* Dedicated Full-Screen Touch & Pointer Gesture Layer (z-[15]) */}
+      <div
+        onPointerDown={handleGesturePointerDown}
+        onPointerMove={handleGesturePointerMove}
+        onPointerUp={(e) => finishGesturePointer(e, false)}
+        onPointerCancel={(e) => finishGesturePointer(e, true)}
+        className="absolute inset-0 z-[15] touch-none"
+      />
+
+      {/* Long-Press Speed Boost Pill (z-[18]) */}
+      {speedBoostRate !== null && (
+        <div className="pointer-events-none absolute left-1/2 top-6 z-[18] -translate-x-1/2">
+          <div className="inline-flex items-center gap-2 rounded-full border border-sky-400/50 bg-black/80 px-4 py-2 text-xs font-bold text-sky-200 shadow-2xl backdrop-blur-md">
+            <FastForward className="h-4 w-4 text-sky-400" />
+            <span>{speedBoostRate}x 倍速快进中</span>
+          </div>
+        </div>
+      )}
+
+      {/* Gesture OSD Feedback Card (z-[18]) */}
+      {gestureOsd && (
+        <div className="pointer-events-none absolute inset-0 z-[18] flex items-center justify-center">
+          <div className="flex min-w-[168px] flex-col items-center gap-2 rounded-2xl border border-white/15 bg-black/80 px-5 py-3.5 text-white shadow-2xl backdrop-blur-md">
+            {gestureOsd.icon === 'seek_back' && <RotateCcw className="h-6 w-6 text-sky-400" />}
+            {gestureOsd.icon === 'seek_fwd' && <RotateCw className="h-6 w-6 text-sky-400" />}
+            {gestureOsd.icon === 'play' && <Play className="h-6 w-6 fill-sky-400 text-sky-400" />}
+            {gestureOsd.icon === 'pause' && <Pause className="h-6 w-6 fill-sky-400 text-sky-400" />}
+            {gestureOsd.icon === 'volume' && <Volume2 className="h-6 w-6 text-emerald-400" />}
+            {gestureOsd.icon === 'mute' && <VolumeX className="h-6 w-6 text-rose-400" />}
+            {gestureOsd.icon === 'brightness' && <Sun className="h-6 w-6 text-amber-300" />}
+            {gestureOsd.icon === 'speed' && <FastForward className="h-6 w-6 text-sky-400" />}
+            <div className="font-mono text-sm font-bold tracking-tight">{gestureOsd.label}</div>
+            {gestureOsd.subLabel && (
+              <div className="font-mono text-xs text-sky-300">{gestureOsd.subLabel}</div>
+            )}
+            {gestureOsd.percent !== undefined && (
+              <div className="mt-0.5 h-1.5 w-32 overflow-hidden rounded-full bg-white/20">
+                <div
+                  className={`h-full rounded-full transition-all duration-75 ${
+                    gestureOsd.kind === 'brightness'
+                      ? 'bg-amber-300'
+                      : gestureOsd.kind === 'volume'
+                        ? 'bg-emerald-400'
+                        : 'bg-sky-400'
+                  }`}
+                  style={{ width: `${Math.max(0, Math.min(100, gestureOsd.percent))}%` }}
+                />
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -1014,7 +1577,14 @@ export function PlayerOverlay({
 
       {/* Top HUD */}
       <div
-        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          bumpHudActivity();
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          bumpHudActivity();
+        }}
         className={`absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-3 bg-gradient-to-b from-black/85 via-black/45 to-transparent px-4 py-3.5 transition-opacity duration-300 md:px-6 ${
           showHud ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
@@ -1092,6 +1662,7 @@ export function PlayerOverlay({
 
       {/* Center Transport Buttons (Big Car Touch Targets) */}
       <div
+        onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
         className={`pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-10 transition-opacity duration-300 ${
           showHud && !videoError ? 'opacity-100' : 'opacity-0'
@@ -1132,29 +1703,39 @@ export function PlayerOverlay({
 
       {/* Bottom HUD */}
       <div
-        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          bumpHudActivity();
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          bumpHudActivity();
+        }}
         className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-4 pb-4 pt-10 transition-opacity duration-300 md:px-6 ${
           showHud ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
       >
-        {/* Seek bar */}
+        {/* Seek bar (enlarged touch target for car screen) */}
         <div className="mb-3 flex items-center gap-3">
           <span className="w-14 text-right font-mono text-xs text-slate-200">
             {formatSeconds(currentTime)}
           </span>
-          <input
-            type="range"
-            min={0}
-            max={duration || 100}
-            step={0.5}
-            value={Math.min(currentTime, duration || 100)}
-            onChange={(e) => {
-              const target = Number(e.target.value);
-              setCurrentTime(target);
-              if (videoRef.current) videoRef.current.currentTime = target;
-            }}
-            className="h-2 flex-1 cursor-pointer accent-sky-400"
-          />
+          <div className="flex flex-1 items-center py-2.5">
+            <input
+              type="range"
+              min={0}
+              max={duration || 100}
+              step={0.5}
+              value={Math.min(currentTime, duration || 100)}
+              onChange={(e) => {
+                const target = Number(e.target.value);
+                setCurrentTime(target);
+                if (videoRef.current) videoRef.current.currentTime = target;
+                bumpHudActivity();
+              }}
+              className="h-2.5 w-full cursor-pointer accent-sky-400"
+            />
+          </div>
           <span className="w-14 font-mono text-xs text-slate-400">
             {formatSeconds(duration)}
           </span>
@@ -1234,13 +1815,12 @@ export function PlayerOverlay({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                const speeds = [1, 1.25, 1.5, 2];
-                const next = speeds[(speeds.indexOf(playbackRate) + 1) % speeds.length];
-                setPlaybackRate(next);
-                if (videoRef.current) videoRef.current.playbackRate = next;
-              }}
-              className="h-11 rounded-xl bg-white/10 px-3.5 font-mono text-xs font-semibold text-white hover:bg-white/20"
+              onClick={() => setDrawer(drawer === 'speed' ? 'none' : 'speed')}
+              className={`h-11 rounded-xl px-3.5 font-mono text-xs font-semibold transition ${
+                playbackRate !== 1
+                  ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30'
+                  : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
             >
               {playbackRate}x
             </button>
@@ -1259,7 +1839,14 @@ export function PlayerOverlay({
       {/* Side / Bottom Drawers */}
       {drawer !== 'none' && (
         <div
-          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            bumpHudActivity();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            bumpHudActivity();
+          }}
           className="absolute bottom-24 right-4 z-30 w-80 max-w-[calc(100vw-2rem)] max-h-[65vh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0f172a]/95 p-4 shadow-2xl backdrop-blur-xl"
         >
           <div className="mb-3 flex items-center justify-between">
@@ -1274,7 +1861,9 @@ export function PlayerOverlay({
                       ? '字幕与样式设置'
                       : drawer === 'audio'
                         ? '选择音轨'
-                        : '选集列表'}
+                        : drawer === 'speed'
+                          ? '播放倍速'
+                          : '选集列表'}
             </span>
             <button
               type="button"
@@ -1995,6 +2584,36 @@ export function PlayerOverlay({
                   </button>
                 );
               })}
+            </div>
+          )}
+
+          {drawer === 'speed' && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-3 gap-2">
+                {PLAYBACK_SPEED_OPTIONS.map((rate) => {
+                  const isActive = playbackRate === rate;
+                  return (
+                    <button
+                      key={rate}
+                      type="button"
+                      onClick={() => selectPlaybackRate(rate)}
+                      className={`flex h-12 flex-col items-center justify-center rounded-xl border font-mono text-sm font-semibold transition active:scale-95 ${
+                        isActive
+                          ? 'border-sky-400 bg-sky-500/25 text-white shadow-sm shadow-sky-500/20'
+                          : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/10'
+                      }`}
+                    >
+                      <span>{rate}x</span>
+                      {isActive && (
+                        <span className="font-sans text-[10px] font-medium text-sky-300">当前</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="rounded-xl bg-white/5 px-3 py-2 text-[11px] leading-relaxed text-slate-400">
+                切换后将自动记住，下次播放默认生效（并随账号同步）。播放时长按画面可临时 2x 快进。
+              </div>
             </div>
           )}
 
