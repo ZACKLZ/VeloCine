@@ -61,6 +61,7 @@ import type {
   DanmuComment,
   DanmuDisplaySettings,
   EmbyItem,
+  MediaMarkers,
   MediaSource,
   PlayerMode,
   ServerDefaults,
@@ -218,6 +219,17 @@ export function PlayerOverlay({
   const durationRef = useRef(duration);
   durationRef.current = duration;
 
+  // Emby intro / credits markers (read-only from StrmAssistantPro / Emby Chapters)
+  const [markers, setMarkers] = useState<MediaMarkers | null>(null);
+  const [introUndoToast, setIntroUndoToast] = useState<{ fromSec: number; toSec: number } | null>(null);
+  const [introPromptDismissed, setIntroPromptDismissed] = useState(false);
+  const [creditsPromptVisible, setCreditsPromptVisible] = useState(false);
+  const introAutoSkippedRef = useRef(false);
+  const creditsTriggeredRef = useRef(false);
+  const introUndoTimerRef = useRef<number | null>(null);
+  const markersRef = useRef<MediaMarkers | null>(null);
+  markersRef.current = markers;
+
   // Subtitle rendering states (persisted locally)
   const initialSubStyle = useMemo(() => loadSubtitleStyle(), []);
   const [vttCues, setVttCues] = useState<VttCue[]>([]);
@@ -337,12 +349,13 @@ export function PlayerOverlay({
     saveSubtitleStyle({ size: subSize, bg: subBg, bottom: subBottom });
   }, [subSize, subBg, subBottom]);
 
-  // Cleanup gesture/OSD timers on unmount
+  // Cleanup gesture/OSD/intro timers on unmount
   useEffect(() => {
     return () => {
       if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
       if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
       if (osdTimerRef.current) window.clearTimeout(osdTimerRef.current);
+      if (introUndoTimerRef.current) window.clearTimeout(introUndoTimerRef.current);
     };
   }, []);
 
@@ -362,6 +375,16 @@ export function PlayerOverlay({
     setVideoError(null);
     setVideoErrorDetail(null);
     setNextCountdown(null);
+    setMarkers(null);
+    setIntroUndoToast(null);
+    setIntroPromptDismissed(false);
+    setCreditsPromptVisible(false);
+    introAutoSkippedRef.current = false;
+    creditsTriggeredRef.current = false;
+    if (introUndoTimerRef.current) {
+      window.clearTimeout(introUndoTimerRef.current);
+      introUndoTimerRef.current = null;
+    }
     seekOnReadyRef.current = startTicks > 0 ? startTicks / 10_000_000 : 0;
     setMode(initialMode);
     setBurnSubIdx(null);
@@ -371,6 +394,7 @@ export function PlayerOverlay({
       .then((res) => {
         if (!active) return;
         setMediaSources(res.mediaSources);
+        setMarkers(res.markers ?? null);
         const first = pickDefaultMediaSource(
           res.mediaSources,
           initialMediaSourceId,
@@ -727,17 +751,87 @@ export function PlayerOverlay({
     bumpHudActivity();
   }, [bumpHudActivity]);
 
+  // Auto-skip intro & trigger credits next-episode using Emby chapter markers
+  useEffect(() => {
+    if (item.Type !== 'Episode' || !markers || videoError || loadingInfo || !playing) return;
+
+    const introStart = markers.introStartSec;
+    const introEnd = markers.introEndSec;
+    if (
+      introStart !== undefined &&
+      introEnd !== undefined &&
+      preferences.skipIntroMode === 'auto' &&
+      !introAutoSkippedRef.current
+    ) {
+      const inIntro = currentTime >= introStart - 0.3 && currentTime < introEnd - 1.5;
+      if (inIntro && videoRef.current) {
+        introAutoSkippedRef.current = true;
+        const fromSec = currentTime;
+        videoRef.current.currentTime = introEnd;
+        setCurrentTime(introEnd);
+        setIntroUndoToast({ fromSec, toSec: introEnd });
+        if (introUndoTimerRef.current) window.clearTimeout(introUndoTimerRef.current);
+        introUndoTimerRef.current = window.setTimeout(() => {
+          setIntroUndoToast(null);
+          introUndoTimerRef.current = null;
+        }, 4500);
+        return;
+      }
+    }
+
+    const creditsStart = markers.creditsStartSec;
+    if (
+      creditsStart !== undefined &&
+      nextEpisode &&
+      onSelectEpisode &&
+      preferences.skipCreditsMode !== 'off' &&
+      !creditsTriggeredRef.current &&
+      currentTime >= creditsStart
+    ) {
+      creditsTriggeredRef.current = true;
+      if (preferences.skipCreditsMode === 'auto') {
+        setNextCountdown(5);
+      } else if (preferences.skipCreditsMode === 'prompt') {
+        setCreditsPromptVisible(true);
+      }
+    }
+  }, [
+    currentTime,
+    playing,
+    item.Type,
+    markers,
+    videoError,
+    loadingInfo,
+    preferences.skipIntroMode,
+    preferences.skipCreditsMode,
+    nextEpisode,
+    onSelectEpisode,
+  ]);
+
+  const markManualSeekInIntro = useCallback((targetSec: number) => {
+    const m = markersRef.current;
+    if (
+      m?.introStartSec !== undefined &&
+      m?.introEndSec !== undefined &&
+      targetSec >= m.introStartSec - 0.3 &&
+      targetSec < m.introEndSec - 1.5
+    ) {
+      introAutoSkippedRef.current = true;
+    }
+  }, []);
+
   const seekBy = useCallback(
     (delta: number) => {
       const v = videoRef.current;
       if (!v) return;
       const maxDur = durationRef.current || v.duration || 0;
       const target = Math.max(0, Math.min(maxDur || v.currentTime + delta, v.currentTime + delta));
+      markManualSeekInIntro(target);
       v.currentTime = target;
       setCurrentTime(target);
       bumpHudActivity();
     },
-    [bumpHudActivity]
+    [bumpHudActivity, markManualSeekInIntro]
   );
 
   const applyVolume = useCallback((nextVol: number, persist: boolean) => {
@@ -1080,6 +1174,7 @@ export function PlayerOverlay({
 
     if (g.mode === 'seek') {
       if (!cancelled && videoRef.current) {
+        markManualSeekInIntro(g.pendingSeekTime);
         videoRef.current.currentTime = g.pendingSeekTime;
         setCurrentTime(g.pendingSeekTime);
       }
@@ -1513,9 +1608,114 @@ export function PlayerOverlay({
         </div>
       )}
 
+      {/* Intro Auto-Skip Undo Toast */}
+      {introUndoToast && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className="absolute bottom-28 right-6 z-[25] flex items-center gap-3 rounded-2xl border border-white/15 bg-[#101827]/95 px-4 py-3 text-xs text-slate-200 shadow-2xl backdrop-blur-xl"
+        >
+          <span>已跳过片头（至 {formatSeconds(introUndoToast.toSec)}）</span>
+          <button
+            type="button"
+            onClick={() => {
+              const backSec = introUndoToast.fromSec;
+              introAutoSkippedRef.current = true;
+              if (introUndoTimerRef.current) {
+                window.clearTimeout(introUndoTimerRef.current);
+                introUndoTimerRef.current = null;
+              }
+              setIntroUndoToast(null);
+              setIntroPromptDismissed(false);
+              if (videoRef.current) {
+                videoRef.current.currentTime = backSec;
+              }
+              setCurrentTime(backSec);
+            }}
+            className="h-8 rounded-lg bg-white/15 px-3 font-semibold text-white hover:bg-white/25"
+          >
+            撤销
+          </button>
+        </div>
+      )}
+
+      {/* Manual Skip Intro Button */}
+      {item.Type === 'Episode' &&
+        !videoError &&
+        !introUndoToast &&
+        markers?.introStartSec !== undefined &&
+        markers?.introEndSec !== undefined &&
+        currentTime >= markers.introStartSec - 0.3 &&
+        currentTime < markers.introEndSec - 1.5 &&
+        !introPromptDismissed &&
+        preferences.skipIntroMode !== 'off' &&
+        (preferences.skipIntroMode === 'prompt' || introAutoSkippedRef.current) && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className="absolute bottom-28 right-6 z-[25] flex items-center gap-1.5"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const target = markers.introEndSec!;
+                introAutoSkippedRef.current = true;
+                if (videoRef.current) {
+                  videoRef.current.currentTime = target;
+                }
+                setCurrentTime(target);
+              }}
+              className="inline-flex h-12 items-center gap-2 rounded-2xl border border-sky-400/50 bg-[#0f172a]/92 px-5 text-sm font-bold text-white shadow-2xl backdrop-blur-xl transition hover:bg-sky-500 hover:text-slate-950 active:scale-95"
+            >
+              <FastForward className="h-4 w-4 text-sky-400" />
+              <span>跳过片头 · {formatSeconds(markers.introEndSec)}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIntroPromptDismissed(true)}
+              aria-label="关闭跳过片头提示"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-black/75 text-slate-300 backdrop-blur-md hover:bg-white/15 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+      {/* Manual Credits Next-Episode Card */}
+      {creditsPromptVisible && nextEpisode && nextCountdown === null && !introUndoToast && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className="absolute bottom-28 right-6 z-[25] flex items-center gap-3 rounded-2xl border border-white/15 bg-[#101827]/95 p-4 shadow-2xl backdrop-blur-xl"
+        >
+          <div className="max-w-[190px]">
+            <div className="text-[11px] text-emerald-300">片尾已开始 · 下一集</div>
+            <div className="mt-0.5 truncate text-sm font-semibold text-white">{nextEpisode.Name}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setCreditsPromptVisible(false);
+              onSelectEpisode?.(nextEpisode);
+            }}
+            className="h-10 shrink-0 rounded-xl bg-sky-500 px-3.5 text-xs font-bold text-slate-950"
+          >
+            立即播放
+          </button>
+          <button
+            type="button"
+            onClick={() => setCreditsPromptVisible(false)}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-slate-300 hover:bg-white/20"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Next Episode Countdown */}
       {nextCountdown !== null && nextEpisode && (
         <div
+          onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
           className="absolute bottom-28 right-6 z-30 flex items-center gap-3 rounded-2xl border border-white/15 bg-[#101827]/95 p-4 shadow-2xl backdrop-blur-xl"
         >
@@ -1570,6 +1770,21 @@ export function PlayerOverlay({
             </div>
             <div>
               字幕: {burnSubIdx !== null ? '后端烧录' : selectedSubIdx !== null ? `${vttCues.length} 条已缓存` : '已关闭'}
+            </div>
+            <div>
+              片头片尾:{' '}
+              {markers?.introEndSec !== undefined || markers?.creditsStartSec !== undefined
+                ? [
+                    markers?.introEndSec !== undefined
+                      ? `片头 ${formatSeconds(markers.introStartSec ?? 0)}-${formatSeconds(markers.introEndSec)}`
+                      : null,
+                    markers?.creditsStartSec !== undefined
+                      ? `片尾 ${formatSeconds(markers.creditsStartSec)}`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : '无 Emby 标记'}
             </div>
           </div>
         </div>
@@ -1729,6 +1944,7 @@ export function PlayerOverlay({
               value={Math.min(currentTime, duration || 100)}
               onChange={(e) => {
                 const target = Number(e.target.value);
+                markManualSeekInIntro(target);
                 setCurrentTime(target);
                 if (videoRef.current) videoRef.current.currentTime = target;
                 bumpHudActivity();

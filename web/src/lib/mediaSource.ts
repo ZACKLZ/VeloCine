@@ -35,6 +35,8 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   defaultSubtitleLang: 'zh',
   defaultAudioLang: 'default',
   defaultPlaybackRate: 1,
+  skipIntroMode: 'auto',
+  skipCreditsMode: 'auto',
   danmuSourceMode: 'server',
   customDanmuApiUrl: '',
   customDanmuApiToken: '',

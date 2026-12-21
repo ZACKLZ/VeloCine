@@ -8,6 +8,7 @@ import {
   findSampleStrmItem,
   getEpisodes,
   getItemDetail,
+  getItemMarkers,
   getItems,
   getLatest,
   getNextUp,
@@ -245,7 +246,10 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const session = requireSession(req, reply);
     if (!session) return;
 
-    const info = await getPlaybackInfo(session, req.params.id);
+    const [info, markers] = await Promise.all([
+      getPlaybackInfo(session, req.params.id),
+      getItemMarkers(session, req.params.id),
+    ]);
     const sources = info.mediaSources.map((src) => ({
       ...src,
       directStreamUrl: `/api/stream/direct/${encodeURIComponent(req.params.id)}?mediaSourceId=${encodeURIComponent(src.id)}`,
@@ -261,6 +265,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     return {
       playSessionId: info.playSessionId,
       mediaSources: sources,
+      markers,
     };
   });
 

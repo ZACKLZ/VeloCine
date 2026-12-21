@@ -5,6 +5,7 @@ import type {
   DanmuMatchResult,
   EmbyItem,
   LibraryLatestSection,
+  MediaMarkers,
   MediaSource,
   ServerDefaults,
   ServerDiagProbeResult,
@@ -144,7 +145,7 @@ export const api = {
     ),
 
   getPlaybackInfo: (itemId: string) =>
-    apiFetch<{ playSessionId: string; mediaSources: MediaSource[] }>(
+    apiFetch<{ playSessionId: string; mediaSources: MediaSource[]; markers?: MediaMarkers | null }>(
       `/api/playback/${encodeURIComponent(itemId)}/info`
     ),
 

@@ -25,6 +25,7 @@ import type {
   DanmuSourceMode,
   PreferredSourceType,
   ServerDefaults,
+  SkipMarkerMode,
   SubtitleLangPref,
   UserPreferences,
 } from '../types';
@@ -278,6 +279,70 @@ export function SettingsModal({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            <div className="grid gap-4 border-t border-white/10 pt-3 sm:grid-cols-2">
+              <div className="space-y-2">
+                <div className="text-xs text-slate-400">片头跳过（自动读取 Emby 标记）</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { value: 'auto', label: '自动跳过' },
+                      { value: 'prompt', label: '仅显示按钮' },
+                      { value: 'off', label: '关闭' },
+                    ] as Array<{ value: SkipMarkerMode; label: string }>
+                  ).map((opt) => {
+                    const active = draftPrefs.skipIntroMode === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          setDraftPrefs((p) => ({ ...p, skipIntroMode: opt.value }))
+                        }
+                        className={`h-10 rounded-xl border px-2 text-xs font-medium transition ${
+                          active
+                            ? 'border-sky-400 bg-sky-500/20 text-white'
+                            : 'border-white/10 bg-black/25 text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs text-slate-400">片尾切下集（自动读取 Emby 标记）</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { value: 'auto', label: '自动倒计时' },
+                      { value: 'prompt', label: '仅显示按钮' },
+                      { value: 'off', label: '关闭' },
+                    ] as Array<{ value: SkipMarkerMode; label: string }>
+                  ).map((opt) => {
+                    const active = draftPrefs.skipCreditsMode === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          setDraftPrefs((p) => ({ ...p, skipCreditsMode: opt.value }))
+                        }
+                        className={`h-10 rounded-xl border px-2 text-xs font-medium transition ${
+                          active
+                            ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                            : 'border-white/10 bg-black/25 text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </section>

@@ -4,6 +4,7 @@ import { config } from './config.js';
 export type PreferredSourceType = 'strm' | 'local';
 export type SubtitleLangPref = 'zh' | 'zh_en' | 'en' | 'ja' | 'default' | 'off';
 export type AudioLangPref = 'default' | 'zh' | 'en' | 'ja' | 'ko';
+export type SkipMarkerMode = 'auto' | 'prompt' | 'off';
 export type DanmuSourceMode = 'server' | 'custom' | 'off';
 export type DanmuDedupWindowSec = 5 | 10 | 20;
 
@@ -12,6 +13,8 @@ export interface UserPreferences {
   defaultSubtitleLang: SubtitleLangPref;
   defaultAudioLang: AudioLangPref;
   defaultPlaybackRate: number;
+  skipIntroMode: SkipMarkerMode;
+  skipCreditsMode: SkipMarkerMode;
   danmuSourceMode: DanmuSourceMode;
   customDanmuApiUrl: string;
   customDanmuApiToken: string;
@@ -27,6 +30,8 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   defaultSubtitleLang: 'zh',
   defaultAudioLang: 'default',
   defaultPlaybackRate: 1,
+  skipIntroMode: 'auto',
+  skipCreditsMode: 'auto',
   danmuSourceMode: 'server',
   customDanmuApiUrl: '',
   customDanmuApiToken: '',
@@ -41,6 +46,7 @@ const VALID_SOURCE_TYPES = new Set<PreferredSourceType>(['strm', 'local']);
 const VALID_SUBTITLE_PREFS = new Set<SubtitleLangPref>(['zh', 'zh_en', 'en', 'ja', 'default', 'off']);
 const VALID_AUDIO_PREFS = new Set<AudioLangPref>(['default', 'zh', 'en', 'ja', 'ko']);
 const VALID_PLAYBACK_RATES = new Set<number>([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]);
+const VALID_SKIP_MODES = new Set<SkipMarkerMode>(['auto', 'prompt', 'off']);
 const VALID_DANMU_MODES = new Set<DanmuSourceMode>(['server', 'custom', 'off']);
 const VALID_DEDUP_WINDOWS = new Set<DanmuDedupWindowSec>([5, 10, 20]);
 
@@ -67,6 +73,12 @@ function normalizePrefs(raw: Partial<UserPreferences> | undefined): UserPreferen
     defaultPlaybackRate: VALID_PLAYBACK_RATES.has(Number(input.defaultPlaybackRate))
       ? Number(input.defaultPlaybackRate)
       : DEFAULT_USER_PREFERENCES.defaultPlaybackRate,
+    skipIntroMode: VALID_SKIP_MODES.has(input.skipIntroMode as SkipMarkerMode)
+      ? (input.skipIntroMode as SkipMarkerMode)
+      : DEFAULT_USER_PREFERENCES.skipIntroMode,
+    skipCreditsMode: VALID_SKIP_MODES.has(input.skipCreditsMode as SkipMarkerMode)
+      ? (input.skipCreditsMode as SkipMarkerMode)
+      : DEFAULT_USER_PREFERENCES.skipCreditsMode,
     danmuSourceMode: VALID_DANMU_MODES.has(input.danmuSourceMode as DanmuSourceMode)
       ? (input.danmuSourceMode as DanmuSourceMode)
       : DEFAULT_USER_PREFERENCES.danmuSourceMode,

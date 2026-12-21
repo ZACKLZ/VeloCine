@@ -25,6 +25,12 @@ export interface NormalizedStream {
   deliveryMethod?: string;
 }
 
+export interface MediaMarkers {
+  introStartSec?: number;
+  introEndSec?: number;
+  creditsStartSec?: number;
+}
+
 export interface NormalizedMediaSource {
   id: string;
   name: string;
@@ -240,6 +246,91 @@ export async function getEpisodes(session: UserSession, seriesId: string, season
   return embyJson<{ Items: any[] }>(`/emby/Shows/${encodeURIComponent(seriesId)}/Episodes?${qs}`, {
     session,
   });
+}
+
+function roundSec(sec: number): number {
+  return Math.round(sec * 10) / 10;
+}
+
+export function extractMediaMarkers(chapters: any[] | undefined): MediaMarkers | null {
+  if (!Array.isArray(chapters) || chapters.length === 0) return null;
+
+  let introStartSec: number | undefined;
+  let introEndSec: number | undefined;
+  let creditsStartSec: number | undefined;
+
+  for (const ch of chapters) {
+    const markerType = String(ch?.MarkerType || '').toLowerCase();
+    const rawTicks = Number(ch?.StartPositionTicks);
+    if (!Number.isFinite(rawTicks) || rawTicks < 0) continue;
+    const sec = rawTicks / 10_000_000;
+
+    if (markerType === 'introstart' && introStartSec === undefined) {
+      introStartSec = sec;
+    } else if (
+      markerType === 'introend' &&
+      introEndSec === undefined &&
+      sec > (introStartSec ?? 0)
+    ) {
+      introEndSec = sec;
+    }
+  }
+
+  if (introEndSec !== undefined && introStartSec === undefined && introEndSec > 3) {
+    introStartSec = 0;
+  }
+
+  const validIntro =
+    introStartSec !== undefined &&
+    introEndSec !== undefined &&
+    introEndSec > introStartSec + 2;
+
+  const finalIntroStart = validIntro ? roundSec(introStartSec!) : undefined;
+  const finalIntroEnd = validIntro ? roundSec(introEndSec!) : undefined;
+
+  for (const ch of chapters) {
+    const markerType = String(ch?.MarkerType || '').toLowerCase();
+    const rawTicks = Number(ch?.StartPositionTicks);
+    if (!Number.isFinite(rawTicks) || rawTicks < 0) continue;
+    const sec = rawTicks / 10_000_000;
+
+    if (
+      markerType === 'creditsstart' &&
+      creditsStartSec === undefined &&
+      sec > (finalIntroEnd ?? 0) + 30
+    ) {
+      creditsStartSec = roundSec(sec);
+    }
+  }
+
+  if (
+    finalIntroStart === undefined &&
+    finalIntroEnd === undefined &&
+    creditsStartSec === undefined
+  ) {
+    return null;
+  }
+
+  return {
+    introStartSec: finalIntroStart,
+    introEndSec: finalIntroEnd,
+    creditsStartSec,
+  };
+}
+
+export async function getItemMarkers(
+  session: UserSession,
+  itemId: string
+): Promise<MediaMarkers | null> {
+  try {
+    const data = await embyJson<{ Chapters?: any[] }>(
+      `/emby/Users/${session.embyUserId}/Items/${encodeURIComponent(itemId)}?Fields=Chapters`,
+      { session, timeoutMs: 5000 }
+    );
+    return extractMediaMarkers(data?.Chapters);
+  } catch {
+    return null;
+  }
 }
 
 export function normalizeMediaSource(raw: any): NormalizedMediaSource {

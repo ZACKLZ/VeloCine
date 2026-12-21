@@ -177,14 +177,23 @@ export interface ServerDiagProbeResult {
 export type PreferredSourceType = 'strm' | 'local';
 export type SubtitleLangPref = 'zh' | 'zh_en' | 'en' | 'ja' | 'default' | 'off';
 export type AudioLangPref = 'default' | 'zh' | 'en' | 'ja' | 'ko';
+export type SkipMarkerMode = 'auto' | 'prompt' | 'off';
 export type DanmuSourceMode = 'server' | 'custom' | 'off';
 export type DanmuDedupWindowSec = 5 | 10 | 20;
+
+export interface MediaMarkers {
+  introStartSec?: number;
+  introEndSec?: number;
+  creditsStartSec?: number;
+}
 
 export interface UserPreferences {
   preferredSourceType: PreferredSourceType;
   defaultSubtitleLang: SubtitleLangPref;
   defaultAudioLang: AudioLangPref;
   defaultPlaybackRate: number;
+  skipIntroMode: SkipMarkerMode;
+  skipCreditsMode: SkipMarkerMode;
   danmuSourceMode: DanmuSourceMode;
   customDanmuApiUrl: string;
   customDanmuApiToken: string;
