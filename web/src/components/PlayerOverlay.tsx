@@ -722,11 +722,28 @@ export function PlayerOverlay({
     return () => window.clearInterval(id);
   }, [showStats]);
 
-  // Fullscreen listener
+  // Fullscreen listener + mobile landscape orientation unlock
   useEffect(() => {
-    const handler = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const handler = () => {
+      const full = Boolean(document.fullscreenElement);
+      setIsFullscreen(full);
+      if (!full) {
+        try {
+          (screen.orientation as { unlock?: () => void } | undefined)?.unlock?.();
+        } catch {
+          // ignore unsupported orientation API
+        }
+      }
+    };
     document.addEventListener('fullscreenchange', handler);
-    return () => document.removeEventListener('fullscreenchange', handler);
+    return () => {
+      document.removeEventListener('fullscreenchange', handler);
+      try {
+        (screen.orientation as { unlock?: () => void } | undefined)?.unlock?.();
+      } catch {
+        // ignore
+      }
+    };
   }, []);
 
   // Next episode auto countdown
@@ -1004,10 +1021,21 @@ export function PlayerOverlay({
     const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => Promise<void> };
     if (!el) return;
     if (!document.fullscreenElement && !doc.webkitFullscreenElement) {
+      const lockLandscape = () => {
+        if (window.innerWidth < 900) {
+          try {
+            (screen.orientation as { lock?: (o: string) => Promise<void> } | undefined)
+              ?.lock?.('landscape')
+              ?.catch?.(() => {});
+          } catch {
+            // ignore unsupported orientation lock
+          }
+        }
+      };
       if (el.requestFullscreen) {
-        el.requestFullscreen().catch(() => {});
+        el.requestFullscreen().then(lockLandscape).catch(() => {});
       } else if (el.webkitRequestFullscreen) {
-        el.webkitRequestFullscreen().catch(() => {});
+        el.webkitRequestFullscreen().then(lockLandscape).catch(() => {});
       } else if (vid?.webkitEnterFullscreen) {
         vid.webkitEnterFullscreen();
       }
@@ -1342,12 +1370,12 @@ export function PlayerOverlay({
 
   const subFontClass =
     subSize === 'sm'
-      ? 'text-base md:text-lg'
+      ? 'text-sm sm:text-base md:text-lg'
       : subSize === 'md'
-        ? 'text-xl md:text-2xl'
+        ? 'text-base sm:text-xl md:text-2xl'
         : subSize === 'lg'
-          ? 'text-2xl md:text-3xl'
-          : 'text-3xl md:text-4xl';
+          ? 'text-lg sm:text-2xl md:text-3xl'
+          : 'text-xl sm:text-3xl md:text-4xl';
 
   const subBottomClass =
     subBottom === 'low'
@@ -1385,7 +1413,7 @@ export function PlayerOverlay({
           bumpHudActivity();
         }
       }}
-      className="fixed inset-0 z-40 flex flex-col bg-black select-none"
+      className="fixed inset-0 z-40 flex h-dvh w-dvw flex-col bg-black select-none"
     >
       {/* Video Element (z-0, non-interactive so native video never hijacks car-screen taps) */}
       <video
@@ -1613,7 +1641,7 @@ export function PlayerOverlay({
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
-          className="absolute bottom-28 right-6 z-[25] flex items-center gap-3 rounded-2xl border border-white/15 bg-[#101827]/95 px-4 py-3 text-xs text-slate-200 shadow-2xl backdrop-blur-xl"
+          className="absolute bottom-[calc(6.25rem+env(safe-area-inset-bottom,0px))] left-3 right-3 z-[25] flex items-center justify-between gap-3 rounded-2xl border border-white/15 bg-[#101827]/95 px-4 py-3 text-xs text-slate-200 shadow-2xl backdrop-blur-xl sm:left-auto sm:right-6 sm:justify-start"
         >
           <span>已跳过片头（至 {formatSeconds(introUndoToast.toSec)}）</span>
           <button
@@ -1653,7 +1681,7 @@ export function PlayerOverlay({
           <div
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
-            className="absolute bottom-28 right-6 z-[25] flex items-center gap-1.5"
+            className="absolute bottom-[calc(6.25rem+env(safe-area-inset-bottom,0px))] left-3 right-3 z-[25] flex items-center justify-end gap-1.5 sm:left-auto sm:right-6"
           >
             <button
               type="button"
@@ -1686,7 +1714,7 @@ export function PlayerOverlay({
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
-          className="absolute bottom-28 right-6 z-[25] flex items-center gap-3 rounded-2xl border border-white/15 bg-[#101827]/95 p-4 shadow-2xl backdrop-blur-xl"
+          className="absolute bottom-[calc(6.25rem+env(safe-area-inset-bottom,0px))] left-3 right-3 z-[25] flex items-center justify-between gap-3 rounded-2xl border border-white/15 bg-[#101827]/95 p-3.5 shadow-2xl backdrop-blur-xl sm:left-auto sm:right-6 sm:justify-start sm:p-4"
         >
           <div className="max-w-[190px]">
             <div className="text-[11px] text-emerald-300">片尾已开始 · 下一集</div>
@@ -1717,7 +1745,7 @@ export function PlayerOverlay({
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
-          className="absolute bottom-28 right-6 z-30 flex items-center gap-3 rounded-2xl border border-white/15 bg-[#101827]/95 p-4 shadow-2xl backdrop-blur-xl"
+          className="absolute bottom-[calc(6.25rem+env(safe-area-inset-bottom,0px))] left-3 right-3 z-30 flex items-center justify-between gap-3 rounded-2xl border border-white/15 bg-[#101827]/95 p-3.5 shadow-2xl backdrop-blur-xl sm:left-auto sm:right-6 sm:justify-start sm:p-4"
         >
           <div>
             <div className="text-xs text-slate-400">{nextCountdown} 秒后自动播放下一集</div>
@@ -1800,7 +1828,7 @@ export function PlayerOverlay({
           e.stopPropagation();
           bumpHudActivity();
         }}
-        className={`absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-3 bg-gradient-to-b from-black/85 via-black/45 to-transparent px-4 py-3.5 transition-opacity duration-300 md:px-6 ${
+        className={`absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2.5 bg-gradient-to-b from-black/85 via-black/45 to-transparent pb-3.5 pl-[calc(0.875rem+env(safe-area-inset-left,0px))] pr-[calc(0.875rem+env(safe-area-inset-right,0px))] pt-[calc(0.75rem+env(safe-area-inset-top,0px))] transition-opacity duration-300 sm:gap-3 md:px-6 ${
           showHud ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
       >
@@ -1879,40 +1907,44 @@ export function PlayerOverlay({
       <div
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
-        className={`pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-10 transition-opacity duration-300 ${
+        className={`pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-6 transition-opacity duration-300 sm:gap-10 ${
           showHud && !videoError ? 'opacity-100' : 'opacity-0'
         }`}
       >
         <button
           type="button"
           onClick={() => seekBy(-15)}
-          className={`flex h-14 w-14 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md hover:bg-black/75 active:scale-95 ${
+          className={`flex h-12 w-12 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md hover:bg-black/75 active:scale-95 sm:h-14 sm:w-14 ${
             showHud && !videoError ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
           title="后退 15 秒"
         >
-          <RotateCcw className="h-6 w-6" />
+          <RotateCcw className="h-5 w-5 sm:h-6 sm:w-6" />
         </button>
 
         <button
           type="button"
           onClick={togglePlay}
-          className={`flex h-18 w-18 items-center justify-center rounded-full bg-sky-500 text-slate-950 shadow-2xl shadow-sky-500/30 hover:bg-sky-400 active:scale-95 ${
+          className={`flex h-14 w-14 items-center justify-center rounded-full bg-sky-500 text-slate-950 shadow-2xl shadow-sky-500/30 hover:bg-sky-400 active:scale-95 sm:h-18 sm:w-18 ${
             showHud && !videoError ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
         >
-          {playing ? <Pause className="h-8 w-8 fill-current" /> : <Play className="ml-1 h-8 w-8 fill-current" />}
+          {playing ? (
+            <Pause className="h-6 w-6 fill-current sm:h-8 sm:w-8" />
+          ) : (
+            <Play className="ml-0.5 h-6 w-6 fill-current sm:ml-1 sm:h-8 sm:w-8" />
+          )}
         </button>
 
         <button
           type="button"
           onClick={() => seekBy(15)}
-          className={`flex h-14 w-14 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md hover:bg-black/75 active:scale-95 ${
+          className={`flex h-12 w-12 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md hover:bg-black/75 active:scale-95 sm:h-14 sm:w-14 ${
             showHud && !videoError ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
           title="快进 15 秒"
         >
-          <RotateCw className="h-6 w-6" />
+          <RotateCw className="h-5 w-5 sm:h-6 sm:w-6" />
         </button>
       </div>
 
@@ -1926,7 +1958,7 @@ export function PlayerOverlay({
           e.stopPropagation();
           bumpHudActivity();
         }}
-        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-4 pb-4 pt-10 transition-opacity duration-300 md:px-6 ${
+        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/60 to-transparent pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] pl-[calc(0.875rem+env(safe-area-inset-left,0px))] pr-[calc(0.875rem+env(safe-area-inset-right,0px))] pt-10 transition-opacity duration-300 md:px-6 ${
           showHud ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
       >
@@ -1957,23 +1989,24 @@ export function PlayerOverlay({
           </span>
         </div>
 
-        {/* Action Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Action Row: single-row horizontal scroll on mobile */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto sm:gap-2">
             <button
               type="button"
               onClick={() => setDrawer(drawer === 'mode' ? 'none' : 'mode')}
-              className={`inline-flex h-11 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold ${MODE_META[mode].color}`}
+              className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold sm:h-11 sm:gap-2 sm:px-3.5 ${MODE_META[mode].color}`}
             >
               <SlidersHorizontal className="h-4 w-4" />
-              {MODE_META[mode].label}
+              <span className="sm:hidden">{MODE_META[mode].short}</span>
+              <span className="hidden sm:inline">{MODE_META[mode].label}</span>
             </button>
 
             {mediaSources.length > 1 && (
               <button
                 type="button"
                 onClick={() => setDrawer(drawer === 'version' ? 'none' : 'version')}
-                className="inline-flex h-11 items-center gap-2 rounded-xl bg-white/10 px-3.5 text-xs font-medium text-white hover:bg-white/20"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-white/10 px-2.5 text-xs font-medium text-white hover:bg-white/20 sm:h-11 sm:gap-2 sm:px-3.5"
               >
                 <Layers className="h-4 w-4 text-emerald-400" />
                 <span>版本</span>
@@ -1986,9 +2019,9 @@ export function PlayerOverlay({
             <button
               type="button"
               onClick={() => setDrawer(drawer === 'danmu' ? 'none' : 'danmu')}
-              className={`inline-flex h-11 items-center gap-2 rounded-xl px-3.5 text-xs font-medium transition ${
+              className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition sm:h-11 sm:gap-2 sm:px-3.5 ${
                 danmuEnabled && processedDanmuComments.length > 0
-                  ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/35'
+                  ? 'border border-emerald-500/35 bg-emerald-500/20 text-emerald-200'
                   : 'bg-white/10 text-white hover:bg-white/20'
               }`}
             >
@@ -2006,7 +2039,7 @@ export function PlayerOverlay({
             <button
               type="button"
               onClick={() => setDrawer(drawer === 'subtitles' ? 'none' : 'subtitles')}
-              className={`inline-flex h-11 items-center gap-2 rounded-xl px-3.5 text-xs font-medium ${
+              className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium sm:h-11 sm:gap-2 sm:px-3.5 ${
                 hasSubtitles
                   ? 'bg-white/10 text-white hover:bg-white/20'
                   : 'bg-white/5 text-slate-400 hover:bg-white/10'
@@ -2020,7 +2053,7 @@ export function PlayerOverlay({
               <button
                 type="button"
                 onClick={() => setDrawer(drawer === 'audio' ? 'none' : 'audio')}
-                className="inline-flex h-11 items-center gap-2 rounded-xl bg-white/10 px-3.5 text-xs font-medium text-white hover:bg-white/20"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-white/10 px-2.5 text-xs font-medium text-white hover:bg-white/20 sm:h-11 sm:gap-2 sm:px-3.5"
               >
                 <Volume2 className="h-4 w-4 text-emerald-400" />
                 音轨
@@ -2028,11 +2061,11 @@ export function PlayerOverlay({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => setDrawer(drawer === 'speed' ? 'none' : 'speed')}
-              className={`h-11 rounded-xl px-3.5 font-mono text-xs font-semibold transition ${
+              className={`h-10 rounded-xl px-2.5 font-mono text-xs font-semibold transition sm:h-11 sm:px-3.5 ${
                 playbackRate !== 1
                   ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30'
                   : 'bg-white/10 text-white hover:bg-white/20'
@@ -2044,7 +2077,7 @@ export function PlayerOverlay({
             <button
               type="button"
               onClick={toggleFullscreen}
-              className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20"
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 sm:h-11 sm:w-11"
             >
               {isFullscreen ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}
             </button>
@@ -2063,7 +2096,7 @@ export function PlayerOverlay({
             e.stopPropagation();
             bumpHudActivity();
           }}
-          className="absolute bottom-24 right-4 z-30 w-80 max-w-[calc(100vw-2rem)] max-h-[65vh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0f172a]/95 p-4 shadow-2xl backdrop-blur-xl"
+          className="absolute inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] z-30 max-h-[58dvh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0f172a]/95 p-4 shadow-2xl backdrop-blur-xl sm:inset-x-auto sm:bottom-24 sm:right-4 sm:max-h-[68dvh] sm:w-80"
         >
           <div className="mb-3 flex items-center justify-between">
             <span className="text-sm font-bold text-white">

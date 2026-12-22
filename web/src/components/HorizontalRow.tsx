@@ -61,7 +61,7 @@ export function HorizontalRow({ title, subtitle, onSeeAll, children }: Horizonta
 
       <div
         ref={scrollRef}
-        className="no-scrollbar flex gap-3.5 overflow-x-auto pb-2 scroll-smooth snap-x snap-mandatory md:gap-4"
+        className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 scroll-smooth snap-x snap-mandatory md:mx-0 md:gap-4 md:px-0"
       >
         {children}
       </div>

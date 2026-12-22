@@ -45,7 +45,7 @@ export function CompatDialog({
           </div>
         </div>
 
-        <div className="space-y-4 p-6">
+        <div className="space-y-4 p-4 sm:p-6">
           <div className="space-y-2 rounded-2xl border border-white/10 bg-black/30 p-4">
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               检测到以下不兼容项
@@ -69,7 +69,7 @@ export function CompatDialog({
             <button
               type="button"
               onClick={() => onSwitchMode(targetMode)}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 text-sm font-bold text-slate-950 transition hover:bg-sky-400 active:scale-[0.99]"
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 py-2.5 text-center text-sm font-bold leading-snug text-slate-950 transition hover:bg-sky-400 active:scale-[0.99]"
             >
               <Cpu className="h-4 w-4" />
               {MODE_LABELS[targetMode]}
@@ -79,7 +79,7 @@ export function CompatDialog({
               <button
                 type="button"
                 onClick={() => onSwitchMode('1080p8m')}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-500/35 bg-sky-500/15 px-4 text-sm font-medium text-sky-200 transition hover:bg-sky-500/25"
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-500/35 bg-sky-500/15 px-4 py-2.5 text-center text-sm font-medium leading-snug text-sky-200 transition hover:bg-sky-500/25"
               >
                 <Cpu className="h-4 w-4" />
                 {MODE_LABELS['1080p8m']}

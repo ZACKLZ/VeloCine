@@ -1,17 +1,20 @@
 import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  Download,
   Loader2,
   MessageSquareText,
   Save,
   Settings,
   Sliders,
+  Smartphone,
   Sparkles,
   Wifi,
   X,
   XCircle,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { usePwaInstall } from '../lib/pwa';
 import {
   PLAYBACK_SPEED_OPTIONS,
   saveDanmuDisplaySettings,
@@ -77,6 +80,7 @@ export function SettingsModal({
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   const [testingDanmu, setTestingDanmu] = useState(false);
+  const { isStandalone, canInstallPrompt, isIosSafari, triggerInstall } = usePwaInstall();
   const [danmuTestResult, setDanmuTestResult] = useState<{
     ok: boolean;
     latencyMs?: number;
@@ -139,9 +143,9 @@ export function SettingsModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm md:p-6">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0f1624] shadow-2xl">
+      <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0f1624] shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5 sm:px-5 sm:py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/20 text-sky-400">
               <Settings className="h-5 w-5" />
@@ -163,7 +167,7 @@ export function SettingsModal({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 space-y-6 overflow-y-auto p-5">
+        <div className="flex-1 space-y-6 overflow-y-auto p-4 sm:p-5">
           {/* Section 1: Playback Preferences */}
           <section className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             <div className="flex items-center justify-between">
@@ -592,7 +596,7 @@ export function SettingsModal({
             <div className="space-y-3">
               <div>
                 <div className="mb-1.5 text-xs text-slate-400">滚动弹幕最大行数</div>
-                <div className="grid grid-cols-7 gap-1.5">
+                <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7">
                   {(
                     [
                       { v: 0, l: '关闭' },
@@ -839,10 +843,53 @@ export function SettingsModal({
               </label>
             </div>
           </section>
+
+          {/* Section 4: PWA Install */}
+          <section className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                <Smartphone className="h-4 w-4 text-sky-400" />
+                <span>桌面应用 / PWA 安装</span>
+              </div>
+              {isStandalone && (
+                <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                  已作为独立应用运行
+                </span>
+              )}
+            </div>
+
+            {isStandalone ? (
+              <p className="text-xs leading-relaxed text-slate-400">
+                当前已处于全屏独立应用模式，应用外壳已缓存，视频直链流量始终直连源站不走缓存。
+              </p>
+            ) : canInstallPrompt ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs leading-relaxed text-slate-400">
+                  安装后可从手机主屏幕 / 电脑桌面全屏启动，获得类原生 App 观影体验。
+                </p>
+                <button
+                  type="button"
+                  onClick={() => triggerInstall()}
+                  className="vc-btn-glass inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>安装到主屏幕 / 桌面</span>
+                </button>
+              </div>
+            ) : isIosSafari ? (
+              <p className="text-xs leading-relaxed text-slate-300">
+                iPhone / iPad Safari 请点击底部「分享」图标，选择「添加到主屏幕」，即可作为独立全屏 App 使用。
+              </p>
+            ) : (
+              <p className="text-xs leading-relaxed text-slate-400">
+                在 HTTPS 环境下使用 Chrome / Edge / 手机浏览器打开时，可通过浏览器菜单选择「安装应用」或「添加到主屏幕」。
+              </p>
+            )}
+          </section>
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-black/25 px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-black/25 px-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-3.5 sm:px-5 sm:py-4">
           <div className="text-xs">
             {saveError && <span className="text-rose-300">{saveError}</span>}
             {saveSuccess && <span className="text-emerald-300">设置已保存</span>}

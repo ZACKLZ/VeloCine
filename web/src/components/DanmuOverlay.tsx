@@ -121,8 +121,7 @@ export function DanmuOverlay({
     }
 
     let rafId = 0;
-    const fontPx = style.fontSizePx || 24;
-    const lineHeight = Math.round(fontPx * 1.38);
+    const baseFontPx = style.fontSizePx || 24;
     const maxCap = MAX_ACTIVE[style.density];
     const effectiveRate = playbackRate > 0 ? playbackRate : 1;
     const rollingDur = style.syncPlaybackRate
@@ -132,6 +131,9 @@ export function DanmuOverlay({
 
     const renderFrame = () => {
       const { width, height, dpr } = sizeRef.current;
+      const mobileScale = width < 640 ? Math.max(0.65, width / 640) : 1;
+      const fontPx = Math.round(baseFontPx * mobileScale);
+      const lineHeight = Math.round(fontPx * 1.38);
       const vTime = (videoRef.current?.currentTime || 0) + offsetSec;
 
       if (vTime < lastVideoTimeRef.current - 1.2) {

@@ -6,6 +6,7 @@
     color: #f1f5f9;
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
     -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
   }
 
   ::-webkit-scrollbar {
@@ -27,6 +28,14 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 @layer base {
@@ -53,10 +62,12 @@
     box-shadow 200ms ease,
     filter 180ms ease !important;
 }
-.vc-btn-primary:hover:not(:disabled) {
-  transform: translateY(-2px) scale(1.015);
-  box-shadow: 0 12px 28px -6px rgba(56, 189, 248, 0.42);
-  filter: brightness(1.06);
+@media (hover: hover) {
+  .vc-btn-primary:hover:not(:disabled) {
+    transform: translateY(-2px) scale(1.015);
+    box-shadow: 0 12px 28px -6px rgba(56, 189, 248, 0.42);
+    filter: brightness(1.06);
+  }
 }
 .vc-btn-primary:active:not(:disabled) {
   transform: translateY(0) scale(0.95);
@@ -70,11 +81,13 @@
     border-color 180ms ease,
     box-shadow 200ms ease !important;
 }
-.vc-btn-glass:hover:not(:disabled) {
-  transform: translateY(-2px);
-  border-color: rgba(56, 189, 248, 0.5);
-  background-color: rgba(255, 255, 255, 0.14);
-  box-shadow: 0 8px 22px -6px rgba(14, 165, 233, 0.24);
+@media (hover: hover) {
+  .vc-btn-glass:hover:not(:disabled) {
+    transform: translateY(-2px);
+    border-color: rgba(56, 189, 248, 0.5);
+    background-color: rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 22px -6px rgba(14, 165, 233, 0.24);
+  }
 }
 .vc-btn-glass:active:not(:disabled) {
   transform: translateY(0) scale(0.95);
@@ -87,10 +100,12 @@
     border-color 160ms ease,
     box-shadow 180ms ease !important;
 }
-.vc-btn-icon:hover:not(:disabled) {
-  transform: scale(1.08);
-  border-color: rgba(56, 189, 248, 0.5);
-  box-shadow: 0 6px 18px -4px rgba(14, 165, 233, 0.25);
+@media (hover: hover) {
+  .vc-btn-icon:hover:not(:disabled) {
+    transform: scale(1.08);
+    border-color: rgba(56, 189, 248, 0.5);
+    box-shadow: 0 6px 18px -4px rgba(14, 165, 233, 0.25);
+  }
 }
 .vc-btn-icon:active:not(:disabled) {
   transform: scale(0.9);

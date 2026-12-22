@@ -255,8 +255,9 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
         <div className="absolute inset-0 bg-gradient-to-r from-[#090d16] via-[#090d16]/80 to-[#090d16]/45" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/35 to-black/30" />
 
-        <div className="relative mx-auto flex max-w-[1600px] flex-col gap-7 px-4 py-6 md:flex-row md:px-8 md:py-10">
-          <div className="hidden md:block shrink-0">
+        <div className="relative mx-auto flex max-w-[1600px] flex-col gap-5 px-4 py-5 md:flex-row md:gap-7 md:px-8 md:py-10">
+          {/* Desktop poster */}
+          <div className="hidden shrink-0 md:block">
             <div className="w-56 overflow-hidden rounded-2xl border border-white/15 bg-slate-900 shadow-2xl">
               <SmartImage
                 srcs={[
@@ -285,47 +286,76 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
           </div>
 
           <div className="flex flex-1 flex-col justify-end space-y-4">
-            <div>
-              {hasLogo ? (
-                <img
-                  src={getEmbyImageUrl(item.Id, 'Logo', 640, item.ImageTags?.Logo)}
+            {/* Mobile side-by-side poster + title/meta; desktop renders title/meta directly */}
+            <div className="flex items-end gap-4 md:block">
+              <div className="w-28 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-slate-900 shadow-2xl sm:w-32 md:hidden">
+                <SmartImage
+                  srcs={[
+                    item.ImageTags?.Primary
+                      ? getEmbyImageUrl(item.Id, 'Primary', 360, item.ImageTags.Primary)
+                      : null,
+                    item.SeriesId && item.SeriesPrimaryImageTag
+                      ? getEmbyImageUrl(item.SeriesId, 'Primary', 360, item.SeriesPrimaryImageTag)
+                      : null,
+                    item.BackdropImageTags?.length
+                      ? getEmbyImageUrl(item.Id, 'Backdrop', 480, item.BackdropImageTags[0])
+                      : null,
+                  ]}
                   alt={item.Name}
-                  onError={() => setLogoFailed(true)}
-                  className="mb-2 max-h-20 w-auto max-w-[320px] object-contain drop-shadow-[0_4px_16px_rgba(0,0,0,0.8)] md:max-h-24 md:max-w-[420px]"
+                  className="aspect-[2/3] w-full object-cover"
+                  fallback={
+                    <div className="flex aspect-[2/3] w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-slate-800/80 to-slate-950 p-2 text-center text-slate-500">
+                      <Film className="h-7 w-7 opacity-60" />
+                    </div>
+                  }
                 />
-              ) : (
-                <h1 className="text-2xl font-extrabold tracking-tight text-white drop-shadow md:text-4xl">
-                  {item.Name}
-                </h1>
-              )}
+              </div>
 
-              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-slate-200">
-                {item.ProductionYear && (
-                  <span className="rounded-lg bg-white/10 px-2.5 py-1 backdrop-blur-md">
-                    {item.ProductionYear}
-                  </span>
+              <div className="min-w-0 flex-1">
+                {hasLogo ? (
+                  <img
+                    src={getEmbyImageUrl(item.Id, 'Logo', 640, item.ImageTags?.Logo)}
+                    alt={item.Name}
+                    onError={() => setLogoFailed(true)}
+                    className="mb-2 max-h-14 w-auto max-w-[220px] object-contain drop-shadow-[0_4px_16px_rgba(0,0,0,0.8)] sm:max-h-20 sm:max-w-[320px] md:max-h-24 md:max-w-[420px]"
+                  />
+                ) : (
+                  <h1 className="text-xl font-extrabold leading-tight tracking-tight text-white drop-shadow sm:text-2xl md:text-4xl">
+                    {item.Name}
+                  </h1>
                 )}
-                {item.CommunityRating && (
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1 font-semibold text-amber-300 backdrop-blur-md">
-                    <Star className="h-3.5 w-3.5 fill-current" />
-                    {item.CommunityRating.toFixed(1)}
-                  </span>
-                )}
-                {item.RunTimeTicks && (
-                  <span className="rounded-lg bg-white/10 px-2.5 py-1 backdrop-blur-md">
-                    {formatTicks(item.RunTimeTicks)}
-                  </span>
-                )}
-                {item.OfficialRating && (
-                  <span className="rounded-lg border border-white/15 bg-black/35 px-2 py-1 text-[11px] text-slate-300">
-                    {item.OfficialRating}
-                  </span>
-                )}
-                {item.Genres?.slice(0, 4).map((g) => (
-                  <span key={g} className="rounded-lg bg-white/10 px-2.5 py-1 text-slate-200">
-                    {g}
-                  </span>
-                ))}
+
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-200 sm:gap-2 sm:text-xs md:mt-2.5">
+                  {item.ProductionYear && (
+                    <span className="rounded-lg bg-white/10 px-2 py-0.5 backdrop-blur-md sm:px-2.5 sm:py-1">
+                      {item.ProductionYear}
+                    </span>
+                  )}
+                  {item.CommunityRating && (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-300 backdrop-blur-md sm:px-2.5 sm:py-1">
+                      <Star className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" />
+                      {item.CommunityRating.toFixed(1)}
+                    </span>
+                  )}
+                  {item.RunTimeTicks && (
+                    <span className="rounded-lg bg-white/10 px-2 py-0.5 backdrop-blur-md sm:px-2.5 sm:py-1">
+                      {formatTicks(item.RunTimeTicks)}
+                    </span>
+                  )}
+                  {item.OfficialRating && (
+                    <span className="rounded-lg border border-white/15 bg-black/35 px-2 py-0.5 text-[11px] text-slate-300 sm:py-1">
+                      {item.OfficialRating}
+                    </span>
+                  )}
+                  {item.Genres?.slice(0, 4).map((g) => (
+                    <span
+                      key={g}
+                      className="rounded-lg bg-white/10 px-2 py-0.5 text-slate-200 sm:px-2.5 sm:py-1"
+                    >
+                      {g}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -478,13 +508,13 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
         {/* Seasons & Episodes for Series */}
         {item.Type === 'Series' && seasons.length > 0 && (
           <section className="space-y-5">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
               {seasons.map((s) => (
                 <button
                   key={s.Id}
                   type="button"
                   onClick={() => setSelectedSeasonId(s.Id)}
-                  className={`h-11 rounded-xl px-4 text-sm font-semibold transition ${
+                  className={`h-10 shrink-0 rounded-xl px-4 text-sm font-semibold transition sm:h-11 ${
                     selectedSeasonId === s.Id
                       ? 'bg-sky-500 text-slate-950 shadow-lg shadow-sky-500/20'
                       : 'border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
@@ -495,7 +525,7 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
               ))}
             </div>
 
-            <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 sm:gap-3.5 lg:grid-cols-3">
               {episodes.map((ep) => {
                 const epPct = ep.UserData?.PlayedPercentage || 0;
                 const epNumStr = String(ep.IndexNumber ?? '?').padStart(2, '0');
@@ -528,13 +558,13 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
                       setActiveEpisode(ep);
                       handleStartPlay(ep, ep.UserData?.PlaybackPositionTicks || 0);
                     }}
-                    className={`group flex items-center gap-3.5 rounded-2xl border p-3 text-left transition ${
+                    className={`group flex items-center gap-3 rounded-2xl border p-2.5 text-left transition sm:gap-3.5 sm:p-3 ${
                       activeEpisode?.Id === ep.Id
                         ? 'border-sky-400/60 bg-sky-500/10'
                         : 'border-white/10 bg-white/[0.03] hover:border-white/25 hover:bg-white/[0.07]'
                     }`}
                   >
-                    <div className="relative h-20 w-36 shrink-0 overflow-hidden rounded-xl bg-slate-900">
+                    <div className="relative h-[72px] w-32 shrink-0 overflow-hidden rounded-xl bg-slate-900 sm:h-20 sm:w-36">
                       <SmartImage
                         srcs={epImgSrcs}
                         alt={ep.Name}

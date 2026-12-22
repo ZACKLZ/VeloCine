@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Info, Play, Star } from 'lucide-react';
 import { HorizontalRow } from '../components/HorizontalRow';
 import { MediaCard } from '../components/MediaCard';
@@ -19,6 +19,7 @@ export function HomePage({ onSelectLibrary, onSelectItem }: HomePageProps) {
   const [latestByLibrary, setLatestByLibrary] = useState<LibraryLatestSection[]>([]);
   const [heroIdx, setHeroIdx] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
+  const heroTouchStartXRef = useRef<number | null>(null);
   const [logoFailedIds, setLogoFailedIds] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -96,7 +97,25 @@ export function HomePage({ onSelectLibrary, onSelectItem }: HomePageProps) {
         <section
           onMouseEnter={() => setHeroPaused(true)}
           onMouseLeave={() => setHeroPaused(false)}
-          className="relative h-[360px] w-full overflow-hidden bg-slate-950 md:h-[470px]"
+          onTouchStart={(e) => {
+            heroTouchStartXRef.current = e.touches[0]?.clientX ?? null;
+          }}
+          onTouchEnd={(e) => {
+            const startX = heroTouchStartXRef.current;
+            heroTouchStartXRef.current = null;
+            if (startX === null || heroItems.length <= 1) return;
+            const endX = e.changedTouches[0]?.clientX;
+            if (endX === undefined) return;
+            const delta = endX - startX;
+            if (Math.abs(delta) >= 48) {
+              if (delta < 0) {
+                setHeroIdx((idx) => (idx + 1) % heroItems.length);
+              } else {
+                setHeroIdx((idx) => (idx - 1 + heroItems.length) % heroItems.length);
+              }
+            }
+          }}
+          className="relative h-[300px] w-full overflow-hidden bg-slate-950 sm:h-[360px] md:h-[470px]"
         >
           <SmartImage
             key={activeHero.Id}
@@ -134,8 +153,8 @@ export function HomePage({ onSelectLibrary, onSelectItem }: HomePageProps) {
           <div className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/25 to-black/30" />
 
           {/* Hero Content */}
-          <div className="relative z-10 mx-auto flex h-full max-w-[1600px] flex-col justify-end px-5 pb-10 md:px-8 md:pb-12">
-            <div className="max-w-2xl space-y-3.5">
+          <div className="relative z-10 mx-auto flex h-full max-w-[1600px] flex-col justify-end px-4 pb-6 md:px-8 md:pb-12">
+            <div className="max-w-2xl space-y-2.5 sm:space-y-3.5">
               {heroHasLogo ? (
                 <img
                   src={getEmbyImageUrl(activeHero.Id, 'Logo', 640, activeHero.ImageTags?.Logo)}
@@ -143,10 +162,10 @@ export function HomePage({ onSelectLibrary, onSelectItem }: HomePageProps) {
                   onError={() =>
                     setLogoFailedIds((prev) => ({ ...prev, [activeHero.Id]: true }))
                   }
-                  className="max-h-20 w-auto max-w-[280px] object-contain drop-shadow-[0_4px_18px_rgba(0,0,0,0.85)] md:max-h-28 md:max-w-[380px]"
+                  className="max-h-16 w-auto max-w-[230px] object-contain drop-shadow-[0_4px_18px_rgba(0,0,0,0.85)] sm:max-h-20 sm:max-w-[280px] md:max-h-28 md:max-w-[380px]"
                 />
               ) : (
-                <h1 className="text-3xl font-extrabold tracking-tight text-white drop-shadow-lg md:text-5xl">
+                <h1 className="text-2xl font-extrabold tracking-tight text-white drop-shadow-lg sm:text-3xl md:text-5xl">
                   {activeHero.Name}
                 </h1>
               )}
@@ -255,7 +274,7 @@ export function HomePage({ onSelectLibrary, onSelectItem }: HomePageProps) {
                 item={lib}
                 variant="library"
                 onSelect={onSelectLibrary}
-                className="w-[210px] shrink-0 snap-start sm:w-[240px] md:w-[270px]"
+                className="w-[180px] shrink-0 snap-start sm:w-[240px] md:w-[270px]"
               />
             ))}
           </HorizontalRow>
@@ -270,7 +289,7 @@ export function HomePage({ onSelectLibrary, onSelectItem }: HomePageProps) {
                 item={item}
                 variant="landscape"
                 onSelect={onSelectItem}
-                className="w-[250px] shrink-0 snap-start sm:w-[280px] md:w-[310px]"
+                className="w-[220px] shrink-0 snap-start sm:w-[280px] md:w-[310px]"
               />
             ))}
           </HorizontalRow>
@@ -285,7 +304,7 @@ export function HomePage({ onSelectLibrary, onSelectItem }: HomePageProps) {
                 item={item}
                 variant="landscape"
                 onSelect={onSelectItem}
-                className="w-[250px] shrink-0 snap-start sm:w-[280px] md:w-[310px]"
+                className="w-[220px] shrink-0 snap-start sm:w-[280px] md:w-[310px]"
               />
             ))}
           </HorizontalRow>
@@ -308,7 +327,7 @@ export function HomePage({ onSelectLibrary, onSelectItem }: HomePageProps) {
                     item={item}
                     variant="poster"
                     onSelect={onSelectItem}
-                    className="w-[140px] shrink-0 snap-start sm:w-[162px] md:w-[182px]"
+                    className="w-[116px] shrink-0 snap-start sm:w-[162px] md:w-[182px]"
                   />
                 ))}
               </HorizontalRow>
@@ -321,7 +340,7 @@ export function HomePage({ onSelectLibrary, onSelectItem }: HomePageProps) {
                     item={item}
                     variant="poster"
                     onSelect={onSelectItem}
-                    className="w-[140px] shrink-0 snap-start sm:w-[162px] md:w-[182px]"
+                    className="w-[116px] shrink-0 snap-start sm:w-[162px] md:w-[182px]"
                   />
                 ))}
               </HorizontalRow>
