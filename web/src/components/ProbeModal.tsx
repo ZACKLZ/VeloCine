@@ -123,9 +123,9 @@ export function ProbeModal({
               <Activity className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-white">车机浏览器能力自检</h2>
+              <h2 className="text-lg font-bold text-white">浏览器解码自检</h2>
               <p className="text-xs text-slate-400">
-                检测结果将自动用于判断影片是否走直链播放或提示切换兼容模式
+                检测当前浏览器硬解能力与直链连通性，用于自动判断直链原画或兼容流
               </p>
             </div>
           </div>

@@ -7,6 +7,7 @@ interface TopNavProps {
   user: AuthUser;
   probe: ClientProbeResult | null;
   canGoBack: boolean;
+  showProbe: boolean;
   onBack: () => void;
   onGoHome: () => void;
   onSearch: (query: string) => void;
@@ -19,6 +20,7 @@ export function TopNav({
   user,
   probe,
   canGoBack,
+  showProbe,
   onBack,
   onGoHome,
   onSearch,
@@ -142,18 +144,20 @@ export function TopNav({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenProbe}
-            title="设备解码自检"
-            className="vc-btn-glass inline-flex h-10 w-10 items-center justify-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/15 text-sm font-medium text-sky-200 hover:bg-sky-500/25 sm:h-11 sm:w-auto sm:px-3.5"
-          >
-            <Activity className="h-4 w-4 text-sky-400" />
-            <span className="hidden sm:inline">车机自检</span>
-            <span className="hidden rounded-md bg-black/30 px-2 py-0.5 text-xs text-sky-300 lg:inline-flex">
-              {probeBadge}
-            </span>
-          </button>
+          {showProbe && (
+            <button
+              type="button"
+              onClick={onOpenProbe}
+              title="浏览器解码自检"
+              className="vc-btn-glass inline-flex h-10 w-10 items-center justify-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/15 text-sm font-medium text-sky-200 hover:bg-sky-500/25 sm:h-11 sm:w-auto sm:px-3.5"
+            >
+              <Activity className="h-4 w-4 text-sky-400" />
+              <span className="hidden sm:inline">解码自检</span>
+              <span className="hidden rounded-md bg-black/30 px-2 py-0.5 text-xs text-sky-300 lg:inline-flex">
+                {probeBadge}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"

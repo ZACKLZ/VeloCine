@@ -136,6 +136,7 @@ export function App() {
             user={user}
             probe={probe}
             canGoBack={view.page !== 'home'}
+            showProbe={view.page === 'home'}
             onBack={goBack}
             onGoHome={() => {
               setHistory([]);
@@ -212,7 +213,6 @@ export function App() {
                     : null
                 )
               }
-              onOpenProbe={() => setProbeOpen(true)}
               onOpenSettings={() => setSettingsOpen(true)}
               onClose={() => setPlayerState(null)}
             />

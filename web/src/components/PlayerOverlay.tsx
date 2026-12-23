@@ -9,10 +9,11 @@ import {
 } from 'react';
 import Hls from 'hls.js';
 import {
-  Activity,
   AlertCircle,
   ArrowLeft,
   Captions,
+  ChevronLeft,
+  ChevronRight,
   Cpu,
   FastForward,
   Gauge,
@@ -80,10 +81,11 @@ interface PlayerOverlayProps {
   onDanmuDisplayChange: (next: DanmuDisplaySettings) => void;
   onPreferencesUpdated: (nextPrefs: UserPreferences) => void;
   onSelectEpisode?: (ep: EmbyItem) => void;
-  onOpenProbe: () => void;
   onOpenSettings: () => void;
   onClose: () => void;
 }
+
+const BOOST_SPEED_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4] as const;
 
 const MODE_META: Record<PlayerMode, { label: string; short: string; color: string }> = {
   direct: {
@@ -121,12 +123,15 @@ interface GestureState {
   pointerId: number;
   startX: number;
   startY: number;
+  lastX: number;
   startTime: number;
   mode: GestureMode;
   initialVideoTime: number;
   pendingSeekTime: number;
   initialVolume: number;
   initialBrightness: number;
+  boostStartX?: number;
+  boostBaseRate?: number;
 }
 
 interface GestureOsdState {
@@ -161,7 +166,6 @@ export function PlayerOverlay({
   onDanmuDisplayChange,
   onPreferencesUpdated,
   onSelectEpisode,
-  onOpenProbe,
   onOpenSettings,
   onClose,
 }: PlayerOverlayProps) {
@@ -175,6 +179,7 @@ export function PlayerOverlay({
   const longPressTimerRef = useRef<number | null>(null);
   const osdTimerRef = useRef<number | null>(null);
   const isSpeedBoostingRef = useRef(false);
+  const currentBoostRateRef = useRef<number | null>(null);
 
   const [loadingInfo, setLoadingInfo] = useState(true);
   const [mediaSources, setMediaSources] = useState<MediaSource[]>([]);
@@ -538,7 +543,9 @@ export function PlayerOverlay({
         seekOnReadyRef.current = 0;
       }
       video.volume = volumeRef.current;
-      video.playbackRate = isSpeedBoostingRef.current ? (playbackRateRef.current >= 2 ? 3 : 2) : playbackRateRef.current;
+      video.playbackRate = isSpeedBoostingRef.current
+        ? (currentBoostRateRef.current ?? (playbackRateRef.current >= 2 ? 3 : 2))
+        : playbackRateRef.current;
       video.play().catch(() => {});
     };
 
@@ -873,6 +880,7 @@ export function PlayerOverlay({
   const endSpeedBoost = useCallback(() => {
     if (!isSpeedBoostingRef.current) return;
     isSpeedBoostingRef.current = false;
+    currentBoostRateRef.current = null;
     setSpeedBoostRate(null);
     if (videoRef.current) {
       videoRef.current.playbackRate = playbackRateRef.current;
@@ -1064,6 +1072,7 @@ export function PlayerOverlay({
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
+      lastX: e.clientX,
       startTime: Date.now(),
       mode: 'pending',
       initialVideoTime: v?.currentTime || 0,
@@ -1080,8 +1089,11 @@ export function PlayerOverlay({
         const vid = videoRef.current;
         if (!vid || vid.paused) return;
         g.mode = 'speed_boost';
-        isSpeedBoostingRef.current = true;
+        g.boostStartX = g.lastX;
         const boost = playbackRateRef.current >= 2 ? 3 : 2;
+        g.boostBaseRate = boost;
+        isSpeedBoostingRef.current = true;
+        currentBoostRateRef.current = boost;
         setSpeedBoostRate(boost);
         vid.playbackRate = boost;
       }, 450);
@@ -1092,12 +1104,28 @@ export function PlayerOverlay({
     const g = gestureRef.current;
     if (!g || g.pointerId !== e.pointerId) return;
 
+    g.lastX = e.clientX;
     const dx = e.clientX - g.startX;
     const dy = e.clientY - g.startY;
     const absX = Math.abs(dx);
     const absY = Math.abs(dy);
 
     if (g.mode === 'speed_boost') {
+      const anchorX = g.boostStartX ?? g.startX;
+      const dragX = e.clientX - anchorX;
+      const stepDelta = Math.trunc(dragX / 48);
+      const baseRate = g.boostBaseRate ?? 2;
+      const baseIdx = BOOST_SPEED_STEPS.indexOf(baseRate as (typeof BOOST_SPEED_STEPS)[number]);
+      const safeBaseIdx = baseIdx >= 0 ? baseIdx : BOOST_SPEED_STEPS.indexOf(2);
+      const nextIdx = Math.max(0, Math.min(BOOST_SPEED_STEPS.length - 1, safeBaseIdx + stepDelta));
+      const nextRate = BOOST_SPEED_STEPS[nextIdx];
+      if (nextRate !== currentBoostRateRef.current) {
+        currentBoostRateRef.current = nextRate;
+        setSpeedBoostRate(nextRate);
+        if (videoRef.current) {
+          videoRef.current.playbackRate = nextRate;
+        }
+      }
       return;
     }
 
@@ -1423,12 +1451,16 @@ export function PlayerOverlay({
         onLoadedMetadata={(e) => {
           const v = e.currentTarget;
           v.volume = volumeRef.current;
-          v.playbackRate = isSpeedBoostingRef.current ? (playbackRateRef.current >= 2 ? 3 : 2) : playbackRateRef.current;
+          v.playbackRate = isSpeedBoostingRef.current
+            ? (currentBoostRateRef.current ?? (playbackRateRef.current >= 2 ? 3 : 2))
+            : playbackRateRef.current;
         }}
         onPlay={(e) => {
           const v = e.currentTarget;
           v.volume = volumeRef.current;
-          v.playbackRate = isSpeedBoostingRef.current ? (playbackRateRef.current >= 2 ? 3 : 2) : playbackRateRef.current;
+          v.playbackRate = isSpeedBoostingRef.current
+            ? (currentBoostRateRef.current ?? (playbackRateRef.current >= 2 ? 3 : 2))
+            : playbackRateRef.current;
           setPlaying(true);
           setBuffering(false);
         }}
@@ -1523,10 +1555,18 @@ export function PlayerOverlay({
 
       {/* Long-Press Speed Boost Pill (z-[18]) */}
       {speedBoostRate !== null && (
-        <div className="pointer-events-none absolute left-1/2 top-6 z-[18] -translate-x-1/2">
-          <div className="inline-flex items-center gap-2 rounded-full border border-sky-400/50 bg-black/80 px-4 py-2 text-xs font-bold text-sky-200 shadow-2xl backdrop-blur-md">
-            <FastForward className="h-4 w-4 text-sky-400" />
-            <span>{speedBoostRate}x 倍速快进中</span>
+        <div className="pointer-events-none absolute left-1/2 top-[calc(1rem+env(safe-area-inset-top,0px))] z-[18] -translate-x-1/2">
+          <div className="flex flex-col items-center gap-1 rounded-2xl border border-sky-400/50 bg-black/82 px-4 py-2 text-sky-100 shadow-2xl backdrop-blur-md">
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold">
+              <FastForward className="h-4 w-4 text-sky-400" />
+              <span className="font-mono text-sm text-white">{speedBoostRate}x</span>
+              <span className="text-sky-200">倍速播放中</span>
+            </div>
+            <div className="inline-flex items-center gap-1.5 text-[10px] text-slate-300/90">
+              <ChevronLeft className={`h-3 w-3 ${speedBoostRate <= BOOST_SPEED_STEPS[0] ? 'opacity-30' : 'text-sky-300'}`} />
+              <span>左滑减速 · 右滑加速</span>
+              <ChevronRight className={`h-3 w-3 ${speedBoostRate >= BOOST_SPEED_STEPS[BOOST_SPEED_STEPS.length - 1] ? 'opacity-30' : 'text-sky-300'}`} />
+            </div>
           </div>
         </div>
       )}
@@ -1879,15 +1919,6 @@ export function PlayerOverlay({
           >
             <Gauge className="h-4 w-4" />
             <span className="hidden sm:inline">实时诊断</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenProbe}
-            className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs font-medium text-sky-200 hover:bg-white/20"
-          >
-            <Activity className="h-4 w-4 text-sky-400" />
-            <span className="hidden sm:inline">车机自检</span>
           </button>
 
           {episodes.length > 1 && (
@@ -2861,7 +2892,7 @@ export function PlayerOverlay({
                 })}
               </div>
               <div className="rounded-xl bg-white/5 px-3 py-2 text-[11px] leading-relaxed text-slate-400">
-                切换后将自动记住，下次播放默认生效（并随账号同步）。播放时长按画面可临时 2x 快进。
+                切换后将自动记住，下次播放默认生效（并随账号同步）。长按画面可临时倍速，按住右滑加速、左滑减速（0.5x–4x）。
               </div>
             </div>
           )}
