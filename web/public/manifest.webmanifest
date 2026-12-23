@@ -1,7 +1,7 @@
 {
   "name": "VeloCine",
   "short_name": "VeloCine",
-  "description": "Emby 影音直链与多端播放器",
+  "description": "免安装的 Emby Web 与 PWA 客户端，打开即看，尤其适合无原生客户端的车机等设备",
   "id": "/",
   "start_url": "/",
   "scope": "/",
