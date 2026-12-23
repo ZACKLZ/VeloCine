@@ -47,7 +47,15 @@ import {
 } from './emby.js';
 import { encodeStrmUrl, proxyLocalFileStream, resolveDirectStream } from './directLink.js';
 import { buildEmbyHlsMasterUrl, decodeProxyTarget, serveEmbyHlsResource, type HlsMode } from './hlsProxy.js';
-import { createSession, deleteSession, getSession, type UserSession } from './session.js';
+import {
+  createSession,
+  deleteSession,
+  getSession,
+  getSessionEmbyUrl,
+  getSessionPrefKey,
+  normalizeAndValidateCustomEmbyUrl,
+  type UserSession,
+} from './session.js';
 import { getSubtitleVtt } from './subtitles.js';
 import {
   autoMatchDanmu,
@@ -143,42 +151,100 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     time: new Date().toISOString(),
   }));
 
-  app.get('/api/server/info', async (_req, reply) => {
+  app.get<{ Querystring: { serverUrl?: string } }>('/api/server/info', async (req, reply) => {
+    const rawServerUrl = (req.query?.serverUrl || '').trim();
+    const hasDefault = Boolean(config.embyUrl);
+    let targetBaseUrl: string | undefined;
+    let isCustom = false;
+
+    if (rawServerUrl) {
+      const checked = normalizeAndValidateCustomEmbyUrl(rawServerUrl);
+      if (!checked.ok) {
+        return reply.code(400).send({ ok: false, configured: hasDefault, error: checked.error });
+      }
+      targetBaseUrl = checked.url;
+      isCustom = !hasDefault || targetBaseUrl.toLowerCase() !== config.embyUrl.toLowerCase();
+    } else if (!hasDefault) {
+      return {
+        ok: false,
+        configured: false,
+        isCustom: false,
+        serverName: '',
+        version: '',
+        serverId: '',
+      };
+    }
+
     try {
-      const info = await getPublicInfo();
+      const info = await getPublicInfo(targetBaseUrl);
       return {
         ok: true,
+        configured: hasDefault,
         serverName: info.ServerName || 'Emby Server',
         version: info.Version || '',
         serverId: info.Id || '',
+        isCustom,
+        ...(isCustom && targetBaseUrl ? { serverUrl: targetBaseUrl } : {}),
       };
     } catch (err) {
       reply.code(502).send({
         ok: false,
+        configured: hasDefault,
         error: err instanceof Error ? err.message : 'Cannot reach Emby server',
       });
     }
   });
 
-  app.post<{ Body: { username?: string; password?: string; deviceId?: string } }>(
+  app.post<{
+    Body: { username?: string; password?: string; deviceId?: string; serverUrl?: string };
+  }>(
     '/api/auth/login',
     async (req, reply) => {
       const username = (req.body?.username || '').trim();
       const password = req.body?.password ?? '';
+      const rawServerUrl = (req.body?.serverUrl || '').trim();
       if (!username) {
         return reply.code(400).send({ error: '请输入用户名' });
       }
+
+      const hasDefault = Boolean(config.embyUrl);
+      let customUrl: string | undefined;
+      let isCustomServer = false;
+      if (rawServerUrl) {
+        const checked = normalizeAndValidateCustomEmbyUrl(rawServerUrl);
+        if (!checked.ok) {
+          return reply.code(400).send({ error: checked.error });
+        }
+        if (!hasDefault || checked.url.toLowerCase() !== config.embyUrl.toLowerCase()) {
+          customUrl = checked.url;
+          isCustomServer = true;
+        }
+      } else if (!hasDefault) {
+        return reply.code(400).send({ error: '请输入 Emby 服务器地址' });
+      }
+
       const deviceId =
         (req.body?.deviceId || '').trim() ||
         `velocine-${crypto.randomBytes(8).toString('hex')}`;
 
       try {
-        const auth = await authenticateByName(username, password, deviceId);
+        let serverName = '';
+        try {
+          const info = await getPublicInfo(customUrl);
+          serverName = info.ServerName || '';
+        } catch {
+          // Proceed to login even if public info lookup fails
+        }
+
+        const auth = await authenticateByName(username, password, deviceId, customUrl);
         const session = createSession({
           embyUserId: auth.User.Id,
           embyUsername: auth.User.Name,
           embyToken: auth.AccessToken,
           deviceId,
+          embyUrl: customUrl,
+          embyServerName: serverName || undefined,
+          isCustomServer,
         });
 
         // Do NOT force Secure: true so HTTP Lucky proxy (:86) works reliably on car browsers
@@ -202,12 +268,15 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
             name: session.embyUsername,
             isAdmin,
             canDelete,
+            serverName: session.embyServerName || undefined,
+            isCustomServer: Boolean(session.isCustomServer),
+            ...(session.isCustomServer && session.embyUrl ? { serverUrl: session.embyUrl } : {}),
           },
         };
       } catch (err) {
         const status = (err as { statusCode?: number }).statusCode;
         return reply.code(status === 401 ? 401 : 502).send({
-          error: status === 401 ? '用户名或密码错误' : '连接 Emby 登录失败',
+          error: status === 401 ? '用户名或密码错误' : '连接 Emby 登录失败，请检查服务器地址与网络',
         });
       }
     }
@@ -221,12 +290,21 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     }
     let isAdmin = false;
     let canDelete = false;
+    let serverName = session.embyServerName || '';
     try {
       const profile = await getUserProfile(session);
       isAdmin = profile.isAdmin;
       canDelete = profile.canDelete;
     } catch {
       // Keep session alive even if Emby profile call temporarily fails
+    }
+    if (!serverName) {
+      try {
+        const info = await getPublicInfo(getSessionEmbyUrl(session));
+        serverName = info.ServerName || '';
+      } catch {
+        // ignore
+      }
     }
     return {
       authenticated: true,
@@ -235,6 +313,9 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         name: session.embyUsername,
         isAdmin,
         canDelete,
+        serverName: serverName || undefined,
+        isCustomServer: Boolean(session.isCustomServer),
+        ...(session.isCustomServer && session.embyUrl ? { serverUrl: session.embyUrl } : {}),
       },
     };
   });
@@ -482,7 +563,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: 'Missing target url' });
     }
     try {
-      const targetUrl = decodeProxyTarget(encoded);
+      const targetUrl = decodeProxyTarget(encoded, session);
       return serveEmbyHlsResource(req, reply, session, targetUrl);
     } catch (err) {
       return reply.code(403).send({
@@ -568,7 +649,9 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const embyCheck: Record<string, unknown> = { ok: false };
     try {
       const t0 = performance.now();
-      const info = await getPublicInfo();
+      const targetDiagUrl = getSessionEmbyUrl(session);
+      if (!targetDiagUrl) throw new Error('未配置 Emby 服务器地址');
+      const info = await getPublicInfo(targetDiagUrl);
       embyCheck.ok = true;
       embyCheck.latencyMs = Math.round(performance.now() - t0);
       embyCheck.serverName = info.ServerName || 'Emby';
@@ -579,7 +662,10 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
 
     // 2. Optional STRM service reachability
     const strmCheck: Record<string, unknown> = { ok: false };
-    if (!config.strmBaseUrl) {
+    if (session?.isCustomServer) {
+      strmCheck.skipped = true;
+      strmCheck.reason = '当前连接第三方 Emby 服务器，已跳过默认 STRM 地址检测';
+    } else if (!config.strmBaseUrl) {
       strmCheck.skipped = true;
       strmCheck.reason = '未配置 STRM_BASE_URL（纯本地媒体库无需配置）';
     } else {
@@ -676,7 +762,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!session) return;
 
     return {
-      preferences: getUserPreferences(session.embyUserId),
+      preferences: getUserPreferences(getSessionPrefKey(session)),
       serverDefaults: getServerDefaults(),
     };
   });
@@ -685,7 +771,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const session = requireSession(req, reply);
     if (!session) return;
 
-    const updated = updateUserPreferences(session.embyUserId, req.body || {});
+    const updated = updateUserPreferences(getSessionPrefKey(session), req.body || {});
     return {
       preferences: updated,
       serverDefaults: getServerDefaults(),
@@ -718,7 +804,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const session = requireSession(req, reply);
     if (!session) return;
 
-    const prefs = getUserPreferences(session.embyUserId);
+    const prefs = getUserPreferences(getSessionPrefKey(session));
     const target = resolveEffectiveDanmuTarget(prefs);
     if (!target.configured || !target.baseUrl) {
       return reply.code(400).send({ error: target.reason || '弹幕源未配置' });
@@ -754,7 +840,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const session = requireSession(req, reply);
     if (!session) return;
 
-    const prefs = getUserPreferences(session.embyUserId);
+    const prefs = getUserPreferences(getSessionPrefKey(session));
     const target = resolveEffectiveDanmuTarget(prefs);
     if (!target.configured || !target.baseUrl) {
       return {
@@ -798,7 +884,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       const session = requireSession(req, reply);
       if (!session) return;
 
-      const prefs = getUserPreferences(session.embyUserId);
+      const prefs = getUserPreferences(getSessionPrefKey(session));
       const target = resolveEffectiveDanmuTarget(prefs);
       if (!target.configured || !target.baseUrl) {
         return reply.code(400).send({ error: target.reason || '弹幕源未配置' });

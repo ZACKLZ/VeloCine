@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Lock, Server, User } from 'lucide-react';
+import { Globe, Loader2, Lock, Server, User, X } from 'lucide-react';
 import { api } from '../lib/api';
 import type { AuthUser } from '../types';
 
@@ -7,28 +7,121 @@ interface LoginPageProps {
   onSuccess: (user: AuthUser) => void;
 }
 
+const RECENT_SERVERS_KEY = 'velocine_recent_emby_servers';
+const SERVER_MODE_KEY = 'velocine_login_server_mode';
+
+function loadRecentServers(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_SERVERS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string').slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentServer(url: string): string[] {
+  const cleaned = url.trim().replace(/\/+$/, '');
+  if (!cleaned) return loadRecentServers();
+  const next = [cleaned, ...loadRecentServers().filter((u) => u.toLowerCase() !== cleaned.toLowerCase())].slice(0, 5);
+  try {
+    localStorage.setItem(RECENT_SERVERS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
+function removeRecentServer(url: string): string[] {
+  const next = loadRecentServers().filter((u) => u !== url);
+  try {
+    localStorage.setItem(RECENT_SERVERS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
 export function LoginPage({ onSuccess }: LoginPageProps) {
+  const [recentServers, setRecentServers] = useState<string[]>(() => loadRecentServers());
+  const [useCustomServer, setUseCustomServer] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SERVER_MODE_KEY) === 'custom' && loadRecentServers().length > 0;
+    } catch {
+      return false;
+    }
+  });
+  const [customServerUrl, setCustomServerUrl] = useState<string>(() => loadRecentServers()[0] || '');
+
+  const [hasDefaultServer, setHasDefaultServer] = useState<boolean>(true);
   const [serverName, setServerName] = useState('Emby 影库');
   const [serverOk, setServerOk] = useState<boolean | null>(null);
+  const [probingServer, setProbingServer] = useState(false);
+  const [probeError, setProbeError] = useState<string | null>(null);
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const probeServer = async (targetUrl?: string) => {
+    const cleanTarget = targetUrl?.trim();
+    setProbingServer(true);
+    setProbeError(null);
+    setServerOk(null);
+    try {
+      const info = await api.getServerInfo(cleanTarget || undefined);
+      if (typeof info.configured === 'boolean') {
+        setHasDefaultServer(info.configured);
+      }
+      if (!cleanTarget && info.configured === false) {
+        setUseCustomServer(true);
+        setServerName('请填写 Emby 服务器');
+        setServerOk(null);
+        return;
+      }
+      setServerName(info.serverName || 'Emby 影库');
+      setServerOk(Boolean(info.ok));
+      if (cleanTarget && info.serverUrl) {
+        setCustomServerUrl(info.serverUrl);
+        setRecentServers(saveRecentServer(info.serverUrl));
+      }
+    } catch (err) {
+      setServerOk(false);
+      setServerName(cleanTarget ? '第三方 Emby' : 'Emby 影库');
+      setProbeError(err instanceof Error ? err.message : '无法连接该服务器');
+    } finally {
+      setProbingServer(false);
+    }
+  };
+
   useEffect(() => {
-    api
-      .getServerInfo()
-      .then((info) => {
-        setServerName(info.serverName || 'Emby 影库');
-        setServerOk(true);
-      })
-      .catch(() => {
-        setServerOk(false);
-      });
-  }, []);
+    try {
+      localStorage.setItem(SERVER_MODE_KEY, useCustomServer ? 'custom' : 'default');
+    } catch {
+      // ignore
+    }
+    setError(null);
+    setProbeError(null);
+    if (useCustomServer) {
+      if (customServerUrl.trim()) {
+        void probeServer(customServerUrl);
+      } else {
+        setServerName('第三方 Emby');
+        setServerOk(null);
+      }
+    } else {
+      void probeServer(undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useCustomServer]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (useCustomServer && !customServerUrl.trim()) {
+      setError('请输入第三方 Emby 服务器地址');
+      return;
+    }
     if (!username.trim()) {
       setError('请输入 Emby 用户名');
       return;
@@ -36,7 +129,11 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.login(username.trim(), password);
+      const targetUrl = useCustomServer ? customServerUrl.trim() : undefined;
+      const res = await api.login(username.trim(), password, targetUrl);
+      if (useCustomServer && targetUrl) {
+        setRecentServers(saveRecentServer(res.user.serverUrl || targetUrl));
+      }
       onSuccess(res.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : '登录失败');
@@ -60,25 +157,124 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
           <p className="mt-1.5 text-xs text-slate-400">免安装 Emby Web 客户端</p>
         </div>
 
-        <div className="mt-6 flex items-center justify-between rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-xs">
-          <div className="flex items-center gap-2 text-slate-300">
-            <Server className="h-4 w-4 text-sky-400" />
-            <span className="font-medium">{serverName}</span>
+        {/* Server selector card */}
+        <div className="mt-6 space-y-3 rounded-2xl border border-white/10 bg-black/30 p-3.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2 text-slate-300">
+              {useCustomServer ? (
+                <Globe className="h-4 w-4 shrink-0 text-amber-400" />
+              ) : (
+                <Server className="h-4 w-4 shrink-0 text-sky-400" />
+              )}
+              <span className="truncate font-medium">{serverName}</span>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <span
+                className={`rounded-md px-2 py-0.5 font-medium ${
+                  probingServer
+                    ? 'bg-white/10 text-slate-400'
+                    : serverOk === true
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : serverOk === false
+                        ? 'bg-rose-500/20 text-rose-300'
+                        : 'bg-white/10 text-slate-400'
+                }`}
+              >
+                {probingServer
+                  ? '探测中...'
+                  : serverOk === true
+                    ? '连接正常'
+                    : serverOk === false
+                      ? '未连接'
+                      : '待检测'}
+              </span>
+            </div>
           </div>
-          <span
-            className={`rounded-md px-2 py-0.5 font-medium ${
-              serverOk === true
-                ? 'bg-emerald-500/20 text-emerald-300'
-                : serverOk === false
-                  ? 'bg-rose-500/20 text-rose-300'
-                  : 'bg-white/10 text-slate-400'
-            }`}
-          >
-            {serverOk === true ? '连接正常' : serverOk === false ? '未连接' : '探测中...'}
-          </span>
+
+          <div className="flex items-center justify-between border-t border-white/8 pt-2.5">
+            <span className="text-[11px] text-slate-500">
+              {!hasDefaultServer
+                ? '未预设默认服务器，请手动填写地址'
+                : useCustomServer
+                  ? '当前使用第三方服务器'
+                  : '当前使用默认服务器'}
+            </span>
+            {hasDefaultServer && (
+              <button
+                type="button"
+                onClick={() => setUseCustomServer((v) => !v)}
+                className="font-medium text-sky-400 transition hover:text-sky-300"
+              >
+                {useCustomServer ? '切回默认服务器' : '切换其他 Emby'}
+              </button>
+            )}
+          </div>
+
+          {useCustomServer && (
+            <div className="space-y-2 pt-1">
+              <div className="flex gap-2">
+                <input
+                  type="url"
+                  inputMode="url"
+                  value={customServerUrl}
+                  onChange={(e) => {
+                    setCustomServerUrl(e.target.value);
+                    setServerOk(null);
+                    setProbeError(null);
+                  }}
+                  placeholder="https://emby.example.com:8920"
+                  className="h-10 min-w-0 flex-1 rounded-xl border border-white/15 bg-white/5 px-3 text-xs text-white placeholder-slate-500 outline-none transition focus:border-sky-500 focus:bg-white/10"
+                />
+                <button
+                  type="button"
+                  disabled={probingServer || !customServerUrl.trim()}
+                  onClick={() => void probeServer(customServerUrl)}
+                  className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl border border-sky-500/35 bg-sky-500/15 px-3 text-xs font-medium text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-45"
+                >
+                  {probingServer ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : '检测'}
+                </button>
+              </div>
+
+              {probeError && (
+                <p className="text-[11px] text-rose-300">{probeError}</p>
+              )}
+
+              {recentServers.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[11px] text-slate-500">最近：</span>
+                  {recentServers.map((url) => (
+                    <span
+                      key={url}
+                      className="inline-flex max-w-full items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-slate-300"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomServerUrl(url);
+                          void probeServer(url);
+                        }}
+                        className="max-w-[180px] truncate hover:text-white"
+                        title={url}
+                      >
+                        {url.replace(/^https?:\/\//i, '')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRecentServers(removeRecentServer(url))}
+                        className="text-slate-500 hover:text-rose-300"
+                        aria-label="移除历史记录"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-300">Emby 账号</label>
             <div className="relative">

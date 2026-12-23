@@ -1,5 +1,5 @@
 import { config } from './config.js';
-import type { UserSession } from './session.js';
+import { getSessionEmbyUrl, type UserSession } from './session.js';
 
 export interface NormalizedStream {
   index: number;
@@ -60,6 +60,7 @@ async function embyFetch(
   options: {
     method?: string;
     session?: UserSession;
+    baseUrl?: string;
     deviceId?: string;
     body?: unknown;
     rawBody?: string | Uint8Array;
@@ -68,7 +69,8 @@ async function embyFetch(
     accept?: string;
   } = {}
 ): Promise<Response> {
-  const url = `${config.embyUrl}${path.startsWith('/') ? path : `/${path}`}`;
+  const baseUrl = (options.baseUrl || getSessionEmbyUrl(options.session)).replace(/\/+$/, '');
+  const url = `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
   const headers: Record<string, string> = {
     Accept: options.accept || 'application/json',
     'X-Emby-Authorization': buildEmbyAuthHeader(
@@ -121,24 +123,26 @@ async function embyJson<T>(
   return (text ? JSON.parse(text) : {}) as T;
 }
 
-export async function getPublicInfo(): Promise<{
+export async function getPublicInfo(baseUrl?: string): Promise<{
   ServerName?: string;
   Version?: string;
   Id?: string;
 }> {
-  return embyJson('/emby/System/Info/Public', { timeoutMs: 5000 });
+  return embyJson('/emby/System/Info/Public', { baseUrl, timeoutMs: 5000 });
 }
 
 export async function authenticateByName(
   username: string,
   password: string,
-  deviceId: string
+  deviceId: string,
+  baseUrl?: string
 ): Promise<{
   User: { Id: string; Name: string; Policy?: Record<string, unknown> };
   AccessToken: string;
 }> {
   return embyJson('/emby/Users/AuthenticateByName', {
     method: 'POST',
+    baseUrl,
     deviceId,
     body: { Username: username, Pw: password },
     timeoutMs: 10000,

@@ -1,8 +1,9 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
 import { buildEmbyAuthHeader } from './emby.js';
-import type { UserSession } from './session.js';
+import { getSessionEmbyUrl, type UserSession } from './session.js';
 
 function decodeBufferWithFallback(buf: Uint8Array): string {
   const utf8 = new TextDecoder('utf-8', { fatal: false }).decode(buf);
@@ -171,7 +172,11 @@ export async function getSubtitleVtt(
   streamIndex: string,
   codecHint?: string
 ): Promise<{ vtt: string; cached: boolean }> {
-  const cacheName = `${sanitizeCacheSegment(itemId)}_${sanitizeCacheSegment(mediaSourceId)}_${sanitizeCacheSegment(streamIndex)}.vtt`;
+  const embyBaseUrl = getSessionEmbyUrl(session);
+  const cachePrefix = session.isCustomServer
+    ? `s_${crypto.createHash('sha256').update(embyBaseUrl.toLowerCase()).digest('hex').slice(0, 8)}_`
+    : '';
+  const cacheName = `${cachePrefix}${sanitizeCacheSegment(itemId)}_${sanitizeCacheSegment(mediaSourceId)}_${sanitizeCacheSegment(streamIndex)}.vtt`;
   const cachePath = path.join(config.subtitlesCacheDir, cacheName);
 
   if (fs.existsSync(cachePath)) {
@@ -199,7 +204,7 @@ export async function getSubtitleVtt(
   let lastError: Error | null = null;
 
   for (const ext of candidates) {
-    const url = `${config.embyUrl}/emby/Videos/${encodeURIComponent(itemId)}/${encodeURIComponent(mediaSourceId)}/Subtitles/${encodeURIComponent(streamIndex)}/Stream.${ext}`;
+    const url = `${embyBaseUrl}/emby/Videos/${encodeURIComponent(itemId)}/${encodeURIComponent(mediaSourceId)}/Subtitles/${encodeURIComponent(streamIndex)}/Stream.${ext}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 30_000);
 

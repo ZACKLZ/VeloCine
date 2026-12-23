@@ -1,9 +1,8 @@
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { config } from './config.js';
 import { buildEmbyAuthHeader } from './emby.js';
-import type { UserSession } from './session.js';
+import { getSessionEmbyUrl, type UserSession } from './session.js';
 
 export type HlsMode = 'remux' | '1080p8m' | '1080p4m' | '720p4m';
 
@@ -65,17 +64,17 @@ export function buildEmbyHlsMasterUrl(params: {
     qs.set('SubtitleMethod', 'Encode');
   }
 
-  return `${config.embyUrl}/emby/Videos/${encodeURIComponent(params.itemId)}/master.m3u8?${qs}`;
+  return `${getSessionEmbyUrl(params.session)}/emby/Videos/${encodeURIComponent(params.itemId)}/master.m3u8?${qs}`;
 }
 
 function encodeProxyTarget(targetUrl: string): string {
   return `/api/stream/hls-proxy?u=${Buffer.from(targetUrl, 'utf-8').toString('base64url')}`;
 }
 
-export function decodeProxyTarget(encoded: string): string {
+export function decodeProxyTarget(encoded: string, session?: UserSession): string {
   const raw = Buffer.from(encoded, 'base64url').toString('utf-8');
   const parsed = new URL(raw);
-  const embyOrigin = new URL(config.embyUrl).origin;
+  const embyOrigin = new URL(getSessionEmbyUrl(session)).origin;
   if (parsed.origin !== embyOrigin) {
     throw new Error('Forbidden HLS proxy origin');
   }

@@ -59,7 +59,9 @@ async function main(): Promise<void> {
   }
 
   await app.listen({ port: config.port, host: config.host });
-  app.log.info(`VeloCine server listening on http://${config.host}:${config.port} -> Emby ${config.embyUrl}`);
+  app.log.info(
+    `VeloCine server listening on http://${config.host}:${config.port} -> Emby ${config.embyUrl || '(none, user-supplied on login)'}`
+  );
 }
 
 main().catch((err) => {

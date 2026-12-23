@@ -55,7 +55,10 @@ services:
       - ./data:/app/data
     environment:
       - TZ=Asia/Shanghai
+      # 可选：默认 Emby 服务器地址；留空时用户需在登录页手动填写自己的 Emby 地址
       - EMBY_URL=http://your-emby-server:8096
+      # 可选：若允许用户填写第三方内网 IP（如 192.168.x.x / 10.x.x.x），可设为 true
+      # - ALLOW_PRIVATE_EMBY_SERVERS=false
       # 可选：若使用外部 STRM 302 直链服务，可填写其地址用于链路自检；纯本地媒体库可不填
       # - STRM_BASE_URL=http://your-strm-service:18003
       # 可选：全局默认弹幕 API（兼容 danmu_api / 弹弹play v2 协议，用户也可在设置中覆盖）
@@ -80,7 +83,8 @@ docker compose up -d
 
 | 变量名 | 默认值 | 说明 |
 |---|---|---|
-| `EMBY_URL` | `http://127.0.0.1:8096` | Emby 服务端地址（建议填写内网地址以降低延迟） |
+| `EMBY_URL` | 空 | 可选，预设默认 Emby 服务器地址；留空时访问首页会提示手动填写服务器地址和账号，用户也可随时切换其他 Emby |
+| `ALLOW_PRIVATE_EMBY_SERVERS` | `false` | 可选，设为 `true` 时允许用户在登录页填写内网地址（如 `192.168.x.x`） |
 | `STRM_BASE_URL` | 空 | 可选，外部 STRM / 302 服务地址，用于「解码自检」中的连通性测试 |
 | `DANMU_API_URL` | 空 | 可选，全服默认弹幕 API 地址（兼容 `danmu_api` / 弹弹play v2） |
 | `DANMU_API_TOKEN` | 空 | 可选，默认弹幕 API 的访问 Token |

@@ -3,8 +3,10 @@ import {
   CheckCircle2,
   Download,
   Loader2,
+  LogOut,
   MessageSquareText,
   Save,
+  Server,
   Settings,
   Sliders,
   Smartphone,
@@ -36,6 +38,9 @@ import type {
 interface SettingsModalProps {
   open: boolean;
   username: string;
+  serverName?: string;
+  serverUrl?: string;
+  isCustomServer?: boolean;
   preferences: UserPreferences;
   serverDefaults: ServerDefaults;
   danmuDisplay: DanmuDisplaySettings;
@@ -44,6 +49,7 @@ interface SettingsModalProps {
     nextServerDefaults: ServerDefaults,
     nextDisplay: DanmuDisplaySettings
   ) => void;
+  onLogout?: () => void;
   onClose: () => void;
 }
 
@@ -67,10 +73,14 @@ const AUDIO_OPTIONS: Array<{ value: AudioLangPref; label: string }> = [
 export function SettingsModal({
   open,
   username,
+  serverName,
+  serverUrl,
+  isCustomServer,
   preferences,
   serverDefaults,
   danmuDisplay,
   onSaved,
+  onLogout,
   onClose,
 }: SettingsModalProps) {
   const [draftPrefs, setDraftPrefs] = useState<UserPreferences>(preferences);
@@ -885,6 +895,52 @@ export function SettingsModal({
                 在 HTTPS 环境下使用 Chrome / Edge / 手机浏览器打开时，可通过浏览器菜单选择「安装应用」或「添加到主屏幕」。
               </p>
             )}
+          </section>
+
+          {/* Section 5: Account & Connected Server */}
+          <section className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <Server className="h-4 w-4 text-sky-400" />
+                  <span>当前账号与服务器</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-white">
+                    <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                    {username}
+                  </span>
+                  <span className="text-slate-600">·</span>
+                  <span>{serverName || 'Emby 影库'}</span>
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${
+                      isCustomServer
+                        ? 'bg-amber-500/15 text-amber-300'
+                        : 'bg-sky-500/15 text-sky-300'
+                    }`}
+                  >
+                    {isCustomServer ? '第三方服务器' : '默认服务器'}
+                  </span>
+                </div>
+                {isCustomServer && serverUrl && (
+                  <p className="truncate font-mono text-[11px] text-slate-500">{serverUrl}</p>
+                )}
+              </div>
+
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onLogout();
+                  }}
+                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/15 px-4 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25 active:scale-[0.98]"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span>退出登录</span>
+                </button>
+              )}
+            </div>
           </section>
         </div>
 

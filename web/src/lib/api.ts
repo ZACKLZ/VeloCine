@@ -98,16 +98,32 @@ export function formatSeconds(sec: number): string {
 }
 
 export const api = {
-  getServerInfo: () =>
-    apiFetch<{ ok: boolean; serverName: string; version: string }>('/api/server/info'),
+  getServerInfo: (serverUrl?: string) =>
+    apiFetch<{
+      ok: boolean;
+      configured?: boolean;
+      serverName: string;
+      version: string;
+      isCustom?: boolean;
+      serverUrl?: string;
+    }>(
+      serverUrl?.trim()
+        ? `/api/server/info?serverUrl=${encodeURIComponent(serverUrl.trim())}`
+        : '/api/server/info'
+    ),
 
   getMe: () =>
     apiFetch<{ authenticated: boolean; user: AuthUser }>('/api/auth/me'),
 
-  login: (username: string, password: string) =>
+  login: (username: string, password: string, serverUrl?: string) =>
     apiFetch<{ user: AuthUser }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password, deviceId: getOrCreateDeviceId() }),
+      body: JSON.stringify({
+        username,
+        password,
+        deviceId: getOrCreateDeviceId(),
+        ...(serverUrl?.trim() ? { serverUrl: serverUrl.trim() } : {}),
+      }),
     }),
 
   logout: () =>

@@ -3,6 +3,9 @@ export interface AuthUser {
   name: string;
   isAdmin?: boolean;
   canDelete?: boolean;
+  serverName?: string;
+  serverUrl?: string;
+  isCustomServer?: boolean;
 }
 
 export interface EmbyStream {

@@ -1,8 +1,7 @@
 import { Readable } from 'node:stream';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { config } from './config.js';
 import { buildEmbyAuthHeader } from './emby.js';
-import type { UserSession } from './session.js';
+import { getSessionEmbyUrl, type UserSession } from './session.js';
 
 interface CacheEntry {
   location: string;
@@ -117,7 +116,7 @@ export async function proxyLocalFileStream(
     MediaSourceId: mediaSourceId,
     DeviceId: session.deviceId,
   });
-  const targetUrl = `${config.embyUrl}/emby/Videos/${encodeURIComponent(itemId)}/stream?${qs}`;
+  const targetUrl = `${getSessionEmbyUrl(session)}/emby/Videos/${encodeURIComponent(itemId)}/stream?${qs}`;
   const headers: Record<string, string> = {
     'X-Emby-Token': session.embyToken,
     'X-Emby-Authorization': buildEmbyAuthHeader(session.deviceId, session.embyToken),

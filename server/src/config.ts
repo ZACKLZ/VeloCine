@@ -38,7 +38,8 @@ const resolvedDataDir = path.resolve(
 );
 
 export const config = {
-  embyUrl: stripTrailingSlash(process.env.EMBY_URL || 'http://127.0.0.1:8096'),
+  embyUrl: stripTrailingSlash(process.env.EMBY_URL || ''),
+  allowPrivateEmbyServers: /^(1|true|yes)$/i.test(process.env.ALLOW_PRIVATE_EMBY_SERVERS || ''),
   strmBaseUrl: stripTrailingSlash(process.env.STRM_BASE_URL || ''),
   danmuApiUrl: stripTrailingSlash(process.env.DANMU_API_URL || ''),
   danmuApiToken: (process.env.DANMU_API_TOKEN || '').trim(),

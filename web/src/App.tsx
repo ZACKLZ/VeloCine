@@ -238,6 +238,9 @@ export function App() {
           <SettingsModal
             open={settingsOpen}
             username={user.name}
+            serverName={user.serverName}
+            serverUrl={user.serverUrl}
+            isCustomServer={user.isCustomServer}
             preferences={preferences}
             serverDefaults={serverDefaults}
             danmuDisplay={danmuDisplay}
@@ -245,6 +248,13 @@ export function App() {
               setPreferences(nextPrefs);
               setServerDefaults(nextServerDefaults);
               setDanmuDisplay(nextDisplay);
+            }}
+            onLogout={async () => {
+              await api.logout().catch(() => {});
+              setUser(null);
+              setPlayerState(null);
+              setHistory([]);
+              setView({ page: 'home' });
             }}
             onClose={() => setSettingsOpen(false)}
           />

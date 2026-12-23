@@ -53,14 +53,14 @@ export function TopNav({
 
   return (
     <header className="safe-top sticky top-0 z-30 border-b border-white/10 bg-[#090d16]/75 backdrop-blur-2xl">
-      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2.5 px-3.5 py-2.5 sm:gap-4 sm:px-4 sm:py-3 md:px-8">
-        <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-4 sm:py-3 md:px-8">
+        <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-3">
           {canGoBack ? (
             <>
               <button
                 type="button"
                 onClick={onBack}
-                className="vc-btn-glass inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-3 text-sm font-semibold text-white sm:px-3.5"
+                className="vc-btn-glass inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-3 text-sm font-semibold text-white sm:h-10 sm:px-3.5"
               >
                 <ArrowLeft className="h-4 w-4 text-sky-400" />
                 <span>返回</span>
@@ -85,12 +85,12 @@ export function TopNav({
             <button
               type="button"
               onClick={onGoHome}
-              className="flex items-center rounded-xl py-1 pr-1 text-left transition hover:bg-white/10 sm:pr-1.5"
+              className="flex items-center rounded-xl py-1 pr-0.5 text-left transition hover:bg-white/10 sm:pr-1.5"
             >
               <img
                 src="/brand-wordmark.png"
                 alt="VeloCine"
-                className="h-8 w-auto shrink-0 sm:h-9"
+                className="h-7 w-auto shrink-0 sm:h-9"
               />
             </button>
           )}
@@ -117,13 +117,13 @@ export function TopNav({
           )}
         </form>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           {/* Mobile search trigger */}
           <button
             type="button"
             onClick={() => setMobileSearchOpen((v) => !v)}
             aria-label="搜索"
-            className={`vc-btn-icon inline-flex h-10 w-10 items-center justify-center rounded-xl border sm:hidden ${
+            className={`vc-btn-icon inline-flex h-9 w-9 items-center justify-center rounded-xl border sm:hidden ${
               mobileSearchOpen
                 ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
                 : 'border-white/10 bg-white/5 text-slate-200'
@@ -138,7 +138,7 @@ export function TopNav({
               type="button"
               onClick={() => triggerInstall()}
               title="安装到主屏幕 / 桌面"
-              className="vc-btn-icon inline-flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 sm:h-11 sm:w-11"
+              className="vc-btn-icon inline-flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 sm:h-11 sm:w-11"
             >
               <Download className="h-4 w-4" />
             </button>
@@ -149,7 +149,7 @@ export function TopNav({
               type="button"
               onClick={onOpenProbe}
               title="浏览器解码自检"
-              className="vc-btn-glass inline-flex h-10 w-10 items-center justify-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/15 text-sm font-medium text-sky-200 hover:bg-sky-500/25 sm:h-11 sm:w-auto sm:px-3.5"
+              className="vc-btn-glass inline-flex h-9 w-9 items-center justify-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/15 text-sm font-medium text-sky-200 hover:bg-sky-500/25 sm:h-11 sm:w-auto sm:px-3.5"
             >
               <Activity className="h-4 w-4 text-sky-400" />
               <span className="hidden sm:inline">解码自检</span>
@@ -164,7 +164,7 @@ export function TopNav({
               type="button"
               onClick={onOpenConsole}
               title="Emby 控制台"
-              className="vc-btn-glass inline-flex h-10 w-10 items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/15 text-sm font-medium text-emerald-200 hover:bg-emerald-500/25 sm:h-11 sm:w-auto sm:px-3"
+              className="vc-btn-glass inline-flex h-9 w-9 items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/15 text-sm font-medium text-emerald-200 hover:bg-emerald-500/25 sm:h-11 sm:w-auto sm:px-3"
             >
               <Server className="h-4 w-4 text-emerald-400" />
               <span className="hidden md:inline">控制台</span>
@@ -174,8 +174,8 @@ export function TopNav({
           <button
             type="button"
             onClick={onOpenSettings}
-            title="播放与弹幕设置"
-            className="vc-btn-glass inline-flex h-10 w-10 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 text-sm font-medium text-slate-200 hover:bg-white/15 sm:h-11 sm:w-auto sm:px-3"
+            title="播放、弹幕与账号设置"
+            className="vc-btn-glass inline-flex h-9 w-9 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 text-sm font-medium text-slate-200 hover:bg-white/15 sm:h-11 sm:w-auto sm:px-3"
           >
             <Settings className="h-4 w-4 text-slate-300" />
             <span className="hidden md:inline">设置</span>
@@ -190,7 +190,7 @@ export function TopNav({
             type="button"
             onClick={onLogout}
             title="退出登录"
-            className="vc-btn-icon inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 hover:border-rose-400/50 hover:bg-rose-500/20 hover:text-rose-200 sm:h-11 sm:w-11"
+            className="vc-btn-icon hidden h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 hover:border-rose-400/50 hover:bg-rose-500/20 hover:text-rose-200 sm:inline-flex"
           >
             <LogOut className="h-4 w-4" />
           </button>
