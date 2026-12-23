@@ -23,6 +23,7 @@ import { IdentifyModal } from '../components/IdentifyModal';
 import { ImageManagerModal } from '../components/ImageManagerModal';
 import { MetadataEditorModal } from '../components/MetadataEditorModal';
 import { SmartImage } from '../components/SmartImage';
+import { useBackLayer } from '../lib/backNav';
 import { api, formatTicks, getEmbyImageUrl } from '../lib/api';
 import {
   formatMediaSourceMeta,
@@ -92,6 +93,13 @@ export function DetailPage({
   } | null>(null);
 
   const canManage = Boolean(user.isAdmin || user.canDelete);
+
+  useBackLayer(manageMenuOpen, () => setManageMenuOpen(false));
+  useBackLayer(Boolean(editTarget), () => setEditTarget(null));
+  useBackLayer(Boolean(identifyTarget), () => setIdentifyTarget(null));
+  useBackLayer(Boolean(imageTarget), () => setImageTarget(null));
+  useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null));
+  useBackLayer(Boolean(pendingPlay), () => setPendingPlay(null));
 
   const showToast = useCallback((msg: string) => {
     setActionToast(msg);

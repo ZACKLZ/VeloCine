@@ -1059,6 +1059,8 @@ export function PlayerOverlay({
   const handleGesturePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (videoError) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // Leave screen edges free for mobile OS edge-swipe back gestures
+    if (e.pointerType !== 'mouse' && (e.clientX < 24 || e.clientX > window.innerWidth - 24)) return;
     if (gestureRef.current) return;
 
     try {

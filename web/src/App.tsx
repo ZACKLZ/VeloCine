@@ -1,10 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AdminConsoleModal } from './components/AdminConsoleModal';
 import { PlayerOverlay } from './components/PlayerOverlay';
 import { ProbeModal } from './components/ProbeModal';
 import { SettingsModal } from './components/SettingsModal';
 import { TopNav } from './components/TopNav';
 import { api } from './lib/api';
+import {
+  clearAllBackLayers,
+  pushBackLayer,
+  triggerTopBack,
+  unwindBackLayers,
+  useBackLayer,
+} from './lib/backNav';
 import {
   DEFAULT_USER_PREFERENCES,
   loadDanmuDisplaySettings,
@@ -36,7 +43,8 @@ export function App() {
   const [authChecking, setAuthChecking] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [view, setView] = useState<ViewState>({ page: 'home' });
-  const [history, setHistory] = useState<ViewState[]>([]);
+  const [, setHistory] = useState<ViewState[]>([]);
+  const pageLayerIdsRef = useRef<number[]>([]);
   const [probe, setProbe] = useState<ClientProbeResult | null>(() => loadSavedProbeResult());
   const [probeOpen, setProbeOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -90,12 +98,13 @@ export function App() {
     };
   }, [user]);
 
-  const navigate = (next: ViewState) => {
-    setHistory((h) => [...h, view]);
-    setView(next);
-  };
+  useBackLayer(Boolean(playerState), () => setPlayerState(null));
+  useBackLayer(probeOpen, () => setProbeOpen(false));
+  useBackLayer(settingsOpen, () => setSettingsOpen(false));
+  useBackLayer(consoleOpen, () => setConsoleOpen(false));
 
-  const goBack = () => {
+  const popViewFromStack = () => {
+    pageLayerIdsRef.current.pop();
     setHistory((h) => {
       if (h.length === 0) {
         setView({ page: 'home' });
@@ -105,6 +114,41 @@ export function App() {
       setView(prev);
       return h.slice(0, -1);
     });
+  };
+
+  const navigate = (next: ViewState) => {
+    setHistory((h) => [...h, view]);
+    setView(next);
+    const layerId = pushBackLayer(popViewFromStack);
+    pageLayerIdsRef.current.push(layerId);
+  };
+
+  const goBack = () => {
+    if (!triggerTopBack()) {
+      popViewFromStack();
+    }
+  };
+
+  const goHome = () => {
+    if (pageLayerIdsRef.current.length > 0) {
+      unwindBackLayers(pageLayerIdsRef.current);
+      pageLayerIdsRef.current = [];
+    }
+    setHistory([]);
+    setView({ page: 'home' });
+  };
+
+  const handleLogout = async () => {
+    await api.logout().catch(() => {});
+    clearAllBackLayers();
+    pageLayerIdsRef.current = [];
+    setUser(null);
+    setPlayerState(null);
+    setSettingsOpen(false);
+    setProbeOpen(false);
+    setConsoleOpen(false);
+    setHistory([]);
+    setView({ page: 'home' });
   };
 
   const handleSelectItem = (item: EmbyItem) => {
@@ -141,19 +185,12 @@ export function App() {
             showProbe={view.page === 'home'}
             showConsole={view.page === 'home' && Boolean(user.isAdmin)}
             onBack={goBack}
-            onGoHome={() => {
-              setHistory([]);
-              setView({ page: 'home' });
-            }}
+            onGoHome={goHome}
             onSearch={(query) => navigate({ page: 'search', query })}
             onOpenProbe={() => setProbeOpen(true)}
             onOpenConsole={() => setConsoleOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
-            onLogout={async () => {
-              await api.logout().catch(() => {});
-              setUser(null);
-              setPlayerState(null);
-            }}
+            onLogout={handleLogout}
           />
 
           <main className="pb-[env(safe-area-inset-bottom,0px)]">
@@ -249,13 +286,7 @@ export function App() {
               setServerDefaults(nextServerDefaults);
               setDanmuDisplay(nextDisplay);
             }}
-            onLogout={async () => {
-              await api.logout().catch(() => {});
-              setUser(null);
-              setPlayerState(null);
-              setHistory([]);
-              setView({ page: 'home' });
-            }}
+            onLogout={handleLogout}
             onClose={() => setSettingsOpen(false)}
           />
           {user.isAdmin && (
