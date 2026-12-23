@@ -1,4 +1,4 @@
-const CACHE_NAME = 'velocine-shell-v2';
+const CACHE_NAME = 'velocine-shell-v3';
 const SHELL_URLS = [
   '/',
   '/manifest.webmanifest',
