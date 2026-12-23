@@ -133,20 +133,21 @@ export function MetadataEditorModal({ open, item, onSaved, onClose }: MetadataEd
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm md:p-6">
       <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0f1624] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5 sm:px-5 sm:py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/20 text-sky-400">
+        <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 text-sky-400">
               <FilePenLine className="h-5 w-5" />
             </div>
-            <div className="min-w-0">
-              <h2 className="text-base font-bold text-white sm:text-lg">编辑元数据</h2>
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate text-base font-bold text-white sm:text-lg">编辑元数据</h2>
               <p className="truncate text-xs text-slate-400">{item.Name}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white"
+            aria-label="关闭"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>

@@ -77,15 +77,20 @@ export function IdentifyModal({ open, item, onApplied, onClose }: IdentifyModalP
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm md:p-6">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm md:p-6"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0f1624] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5 sm:px-5 sm:py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
+        <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
               <Sparkles className="h-5 w-5" />
             </div>
-            <div className="min-w-0">
-              <h2 className="text-base font-bold text-white sm:text-lg">匹配 / 识别元数据</h2>
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate text-base font-bold text-white sm:text-lg">匹配 / 识别元数据</h2>
               <p className="truncate text-xs text-slate-400">
                 搜索 TMDB / TVDB 等来源，修复刮削错位：{item.Name}
               </p>
@@ -94,7 +99,8 @@ export function IdentifyModal({ open, item, onApplied, onClose }: IdentifyModalP
           <button
             type="button"
             onClick={onClose}
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white"
+            aria-label="关闭"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
