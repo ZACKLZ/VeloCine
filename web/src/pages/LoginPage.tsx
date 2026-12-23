@@ -147,14 +147,16 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
       <div className="pointer-events-none absolute -top-40 left-1/2 h-96 w-[640px] -translate-x-1/2 rounded-full bg-gradient-to-r from-amber-500/15 via-sky-500/15 to-cyan-500/10 blur-3xl" />
 
       <div className="relative w-full max-w-md rounded-3xl border border-white/10 bg-[#0f172a]/85 p-6 shadow-2xl backdrop-blur-2xl sm:p-8">
-        <div>
+        <div className="flex flex-col items-center text-center">
           <h1 className="sr-only">VeloCine</h1>
           <img
             src="/brand-wordmark.png"
             alt="VeloCine"
-            className="h-11 w-auto sm:h-12"
+            className="h-12 w-auto sm:h-14"
           />
-          <p className="mt-1.5 text-xs text-slate-400">免安装 Emby Web 客户端</p>
+          <p className="mt-2 text-xs tracking-[0.08em] text-slate-400">
+            免装即看 · 你的随身极速影院
+          </p>
         </div>
 
         {/* Server selector card */}
