@@ -403,34 +403,34 @@ export function evaluateMediaCompatibility(
 
     if (rangeType.includes('DOVI') || rangeType.includes('DOLBY')) {
       videoUnsupported = true;
-      reasons.push(`片源包含杜比视界 (${v.videoRangeType || 'Dolby Vision'})，车载浏览器直链易偏色或黑屏`);
+      reasons.push(`片源包含杜比视界 (${v.videoRangeType || 'Dolby Vision'})，浏览器直链播放易偏色或黑屏`);
     }
 
     if (codec === 'hevc' || codec === 'h265') {
       if (probe) {
         if (is10Bit && !probe.codecs.hevc10?.supported) {
           videoUnsupported = true;
-          reasons.push('视频为 H.265 10-bit，当前车机浏览器自检显示不支持硬解');
+          reasons.push('视频为 H.265 10-bit，当前浏览器检测显示不支持直接解码');
         } else if (!is10Bit && !probe.codecs.hevc8?.supported) {
           videoUnsupported = true;
-          reasons.push('视频为 H.265 (HEVC)，当前车机浏览器自检显示不支持硬解');
+          reasons.push('视频为 H.265 (HEVC)，当前浏览器检测显示不支持直接解码');
         }
       } else {
-        warnings.push('视频为 H.265 (HEVC)，若尚未做车机自检，部分车机浏览器可能卡顿');
+        warnings.push('视频为 H.265 (HEVC)，建议先在首页做解码自检，部分浏览器可能会卡顿');
       }
     } else if (codec === 'av1') {
       if (probe && !probe.codecs.av1?.supported) {
         videoUnsupported = true;
-        reasons.push('视频为 AV1 编码，当前车机浏览器不支持硬解');
+        reasons.push('视频为 AV1 编码，当前浏览器不支持直接解码');
       }
     } else if (codec === 'vp9') {
       if (probe && !probe.codecs.vp9?.supported) {
         videoUnsupported = true;
-        reasons.push('视频为 VP9 编码，当前车机浏览器不支持硬解');
+        reasons.push('视频为 VP9 编码，当前浏览器不支持直接解码');
       }
     } else if (codec && codec !== 'h264' && codec !== 'avc') {
       videoUnsupported = true;
-      reasons.push(`视频编码 (${codec.toUpperCase()}) 非常规 Web 硬解格式`);
+      reasons.push(`视频编码 (${codec.toUpperCase()}) 不是常见的网页直链格式`);
     }
   }
 

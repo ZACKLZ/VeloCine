@@ -359,7 +359,7 @@ export function SettingsModal({
                 <span>弹幕接口与内容过滤</span>
               </div>
               <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
-                后端统一代理 · 跨设备同步
+                跨设备同步
               </span>
             </div>
 

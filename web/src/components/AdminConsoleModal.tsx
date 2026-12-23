@@ -167,7 +167,7 @@ export function AdminConsoleModal({ open, onClose }: AdminConsoleModalProps) {
             <div>
               <h2 className="text-base font-bold text-white sm:text-lg">Emby 控制台</h2>
               <p className="text-xs text-slate-400">
-                媒体库扫描、计划任务、活跃会话与服务端日志（仅管理员可见）
+                媒体库扫描、计划任务、活跃会话与系统日志（仅管理员可见）
               </p>
             </div>
           </div>

@@ -125,7 +125,7 @@ export function ProbeModal({
             <div>
               <h2 className="text-lg font-bold text-white">浏览器解码自检</h2>
               <p className="text-xs text-slate-400">
-                检测当前浏览器硬解能力与直链连通性，用于自动判断直链原画或兼容流
+                检测当前浏览器的解码能力与直链连通性，帮助你获得更流畅的播放体验
               </p>
             </div>
           </div>
@@ -256,7 +256,7 @@ export function ProbeModal({
                   </div>
 
                   <div className="rounded-xl bg-black/30 p-3">
-                    <div className="text-xs text-slate-400">直链 302 + Range 206</div>
+                    <div className="text-xs text-slate-400">直链连通与分段加载</div>
                     {linkDiag.directStream === null ? (
                       <div className="mt-1 text-xs text-slate-400">登录后可实测 STRM 直链</div>
                     ) : linkDiag.directStream.skipped ? (
@@ -286,7 +286,7 @@ export function ProbeModal({
           {probe && (
             <div className="grid gap-4 md:grid-cols-3">
               <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                <h3 className="mb-3 text-sm font-semibold text-slate-200">视频硬解能力</h3>
+                <h3 className="mb-3 text-sm font-semibold text-slate-200">视频解码能力</h3>
                 <div className="space-y-2.5">
                   {videoCodecs.map((c) => (
                     <div key={c.id} className="flex items-center justify-between gap-2">

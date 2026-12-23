@@ -99,18 +99,18 @@ const MODE_META: Record<PlayerMode, { label: string; short: string; color: strin
     color: 'bg-violet-500/20 text-violet-300 border-violet-500/40',
   },
   '1080p8m': {
-    label: '核显转码 · 1080P 8M',
-    short: '核显 1080P',
+    label: '兼容转码 · 1080P 8M',
+    short: '兼容 1080P',
     color: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
   },
   '1080p4m': {
-    label: '核显省流 · 1080P 4M',
-    short: '核显 4M',
+    label: '兼容省流 · 1080P 4M',
+    short: '兼容 4M',
     color: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
   },
   '720p4m': {
-    label: '核显流畅 · 720P 3.5M',
-    short: '核显 720P',
+    label: '兼容流畅 · 720P 3.5M',
+    short: '兼容 720P',
     color: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
   },
 };
@@ -1498,7 +1498,7 @@ export function PlayerOverlay({
           const codecTag = source?.videoStream ? `${source.videoStream.codec.toUpperCase()}/${source.audioStreams[0]?.codec?.toUpperCase() || '?'}` : '';
           setVideoErrorDetail([errMsg, srcTag, codecTag].filter(Boolean).join(' | '));
           if (mode === 'direct') {
-            setVideoError('直链原画播放失败（可能是车机浏览器不支持该编码或网络波动）');
+            setVideoError('直链原画播放失败（可能是当前浏览器不支持该编码或网络波动）');
           } else {
             setVideoError('兼容模式视频流加载失败，请重试');
           }
@@ -1616,7 +1616,7 @@ export function PlayerOverlay({
                 ? '正在连接直链高速缓冲...'
                 : mode === 'remux'
                   ? '原画音轨转码缓冲中...'
-                  : 'Emby 核显转码缓冲中...'}
+                  : '兼容模式缓冲中...'}
           </div>
         </div>
       )}
@@ -1644,7 +1644,7 @@ export function PlayerOverlay({
                   className="flex h-12 items-center justify-center gap-2 rounded-xl bg-sky-500 font-bold text-slate-950 hover:bg-sky-400"
                 >
                   <Cpu className="h-4 w-4" />
-                  切换 Emby 核显兼容模式 (1080P 8M)
+                  切换兼容模式播放 (1080P 8M)
                 </button>
               )}
               {altSource && (
@@ -1837,7 +1837,7 @@ export function PlayerOverlay({
               掉帧统计: {videoStats?.dropped ?? 0} / {videoStats?.total ?? 0}
             </div>
             <div>
-              字幕: {burnSubIdx !== null ? '后端烧录' : selectedSubIdx !== null ? `${vttCues.length} 条已缓存` : '已关闭'}
+              字幕: {burnSubIdx !== null ? '转码内嵌' : selectedSubIdx !== null ? `${vttCues.length} 条已缓存` : '已关闭'}
             </div>
             <div>
               片头片尾:{' '}
@@ -2690,10 +2690,10 @@ export function PlayerOverlay({
                         (sub.isGraphical && burnSubIdx === sub.index) ||
                         (!sub.isGraphical && selectedSubIdx === sub.index && burnSubIdx === null);
                       const tag = sub.isGraphical
-                        ? '[图形字幕-需兼容烧录]'
+                        ? '[图形字幕 · 需兼容模式]'
                         : sub.isExternal
                           ? '[外挂]'
-                          : '[内封-自动缓存]';
+                          : '[内封]';
 
                       return (
                         <button
@@ -2726,7 +2726,7 @@ export function PlayerOverlay({
                   {/* Subtitle style settings */}
                   <div className="space-y-3 border-t border-white/10 pt-3">
                     <div>
-                      <div className="mb-1.5 text-[11px] text-slate-400">车机字号</div>
+                      <div className="mb-1.5 text-[11px] text-slate-400">字幕字号</div>
                       <div className="grid grid-cols-4 gap-1.5">
                         {(['sm', 'md', 'lg', 'xl'] as const).map((sz, i) => (
                           <button

@@ -494,7 +494,7 @@ export function DetailPage({
                   {assessment.compatible ? (
                     <>
                       <CheckCircle2 className="h-4 w-4" />
-                      直链可硬解
+                      可直链播放
                     </>
                   ) : assessment.level === 'audio_remux' ? (
                     <>
@@ -504,7 +504,7 @@ export function DetailPage({
                   ) : (
                     <>
                       <AlertTriangle className="h-4 w-4" />
-                      建议核显转码（{assessment.reasons[0] || '编码不兼容'}）
+                      建议兼容播放（{assessment.reasons[0] || '编码不兼容'}）
                     </>
                   )}
                 </span>

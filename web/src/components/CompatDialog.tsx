@@ -12,10 +12,10 @@ interface CompatDialogProps {
 
 const MODE_LABELS: Record<PlayerMode, string> = {
   direct: '直链原画',
-  remux: '原画 · 仅转音频（画质不变，占家里上行）',
-  '1080p8m': '核显转码 1080P 8M（外网/4G 5G 更流畅）',
-  '1080p4m': '核显省流 1080P 4M',
-  '720p4m': '核显流畅 720P 3.5M',
+  remux: '原画 · 仅转音频（保留原画质，经服务器转发）',
+  '1080p8m': '兼容转码 1080P 8M（外网 / 移动网络更流畅）',
+  '1080p4m': '兼容省流 1080P 4M',
+  '720p4m': '兼容流畅 720P 3.5M',
 };
 
 export function CompatDialog({
