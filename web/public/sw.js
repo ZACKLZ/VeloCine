@@ -1,7 +1,8 @@
-const CACHE_NAME = 'velocine-shell-v4';
+const CACHE_NAME = 'velocine-shell-v5';
 const SHELL_URLS = [
   '/',
   '/manifest.webmanifest',
+  '/brand-wordmark.png',
   '/logo-icon.png',
   '/apple-touch-icon.png',
   '/icons/icon-192.png',

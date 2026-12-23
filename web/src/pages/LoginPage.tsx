@@ -50,16 +50,14 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
       <div className="pointer-events-none absolute -top-40 left-1/2 h-96 w-[640px] -translate-x-1/2 rounded-full bg-gradient-to-r from-amber-500/15 via-sky-500/15 to-cyan-500/10 blur-3xl" />
 
       <div className="relative w-full max-w-md rounded-3xl border border-white/10 bg-[#0f172a]/85 p-6 shadow-2xl backdrop-blur-2xl sm:p-8">
-        <div className="flex items-center gap-4">
+        <div>
+          <h1 className="sr-only">VeloCine</h1>
           <img
-            src="/logo-icon.png"
+            src="/brand-wordmark.png"
             alt="VeloCine"
-            className="h-14 w-14 shrink-0 drop-shadow-[0_4px_16px_rgba(56,189,248,0.22)]"
+            className="h-11 w-auto sm:h-12"
           />
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-white">VeloCine</h1>
-            <p className="mt-0.5 text-xs text-slate-400">免安装 Emby Web 客户端</p>
-          </div>
+          <p className="mt-1.5 text-xs text-slate-400">免安装 Emby Web 客户端</p>
         </div>
 
         <div className="mt-6 flex items-center justify-between rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-xs">

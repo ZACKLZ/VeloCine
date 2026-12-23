@@ -72,30 +72,26 @@ export function TopNav({
                 type="button"
                 onClick={onGoHome}
                 title="回到首页"
-                className="hidden items-center gap-2 rounded-xl px-2 py-1 text-left transition hover:bg-white/10 sm:flex"
+                className="hidden items-center rounded-xl px-1.5 py-1 text-left transition hover:bg-white/10 sm:flex"
               >
                 <img
-                  src="/logo-icon.png"
+                  src="/brand-wordmark.png"
                   alt="VeloCine"
-                  className="h-8 w-8 shrink-0 drop-shadow-[0_2px_10px_rgba(56,189,248,0.2)]"
+                  className="h-7 w-auto shrink-0"
                 />
-                <span className="text-sm font-bold tracking-tight text-slate-200">VeloCine</span>
               </button>
             </>
           ) : (
             <button
               type="button"
               onClick={onGoHome}
-              className="flex items-center gap-2 rounded-xl py-1 pr-1.5 text-left transition hover:bg-white/10 sm:gap-2.5 sm:pr-2"
+              className="flex items-center rounded-xl py-1 pr-1 text-left transition hover:bg-white/10 sm:pr-1.5"
             >
               <img
-                src="/logo-icon.png"
+                src="/brand-wordmark.png"
                 alt="VeloCine"
-                className="h-8 w-8 shrink-0 drop-shadow-[0_2px_10px_rgba(56,189,248,0.2)] sm:h-9 sm:w-9"
+                className="h-8 w-auto shrink-0 sm:h-9"
               />
-              <span className="text-base font-bold tracking-tight text-white sm:text-lg">
-                VeloCine
-              </span>
             </button>
           )}
         </div>
