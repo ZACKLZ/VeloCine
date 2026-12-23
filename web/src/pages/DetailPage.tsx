@@ -295,36 +295,38 @@ export function DetailPage({
   return (
     <div className="pb-14">
       {/* Full-bleed Cinema Hero */}
-      <div className="relative overflow-hidden border-b border-white/10">
-        <SmartImage
-          srcs={[
-            item.BackdropImageTags?.length
-              ? getEmbyImageUrl(item.Id, 'Backdrop', 1440, item.BackdropImageTags[0], imageBust || undefined)
-              : null,
-            item.ParentBackdropItemId
-              ? getEmbyImageUrl(
-                  item.ParentBackdropItemId,
-                  'Backdrop',
-                  1440,
-                  item.ParentBackdropImageTags?.[0],
-                  imageBust || undefined
-                )
-              : null,
-            item.ImageTags?.Thumb
-              ? getEmbyImageUrl(item.Id, 'Thumb', 1440, item.ImageTags.Thumb, imageBust || undefined)
-              : null,
-            item.ImageTags?.Primary
-              ? getEmbyImageUrl(item.Id, 'Primary', 1200, item.ImageTags.Primary, imageBust || undefined)
-              : null,
-          ]}
-          alt={item.Name}
-          className="absolute inset-0 h-full w-full object-cover opacity-45"
-          fallback={null}
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#090d16] via-[#090d16]/80 to-[#090d16]/45" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/35 to-black/30" />
+      <div className="relative border-b border-white/10">
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <SmartImage
+            srcs={[
+              item.BackdropImageTags?.length
+                ? getEmbyImageUrl(item.Id, 'Backdrop', 1440, item.BackdropImageTags[0], imageBust || undefined)
+                : null,
+              item.ParentBackdropItemId
+                ? getEmbyImageUrl(
+                    item.ParentBackdropItemId,
+                    'Backdrop',
+                    1440,
+                    item.ParentBackdropImageTags?.[0],
+                    imageBust || undefined
+                  )
+                : null,
+              item.ImageTags?.Thumb
+                ? getEmbyImageUrl(item.Id, 'Thumb', 1440, item.ImageTags.Thumb, imageBust || undefined)
+                : null,
+              item.ImageTags?.Primary
+                ? getEmbyImageUrl(item.Id, 'Primary', 1200, item.ImageTags.Primary, imageBust || undefined)
+                : null,
+            ]}
+            alt={item.Name}
+            className="absolute inset-0 h-full w-full object-cover opacity-45"
+            fallback={null}
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#090d16] via-[#090d16]/80 to-[#090d16]/45" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/35 to-black/30" />
+        </div>
 
-        <div className="relative mx-auto flex max-w-[1600px] flex-col gap-5 px-4 py-5 md:flex-row md:gap-7 md:px-8 md:py-10">
+        <div className="relative z-20 mx-auto flex max-w-[1600px] flex-col gap-5 px-4 py-5 md:flex-row md:gap-7 md:px-8 md:py-10">
           {/* Desktop poster */}
           <div className="hidden shrink-0 md:block">
             <div className="w-56 overflow-hidden rounded-2xl border border-white/15 bg-slate-900 shadow-2xl">
@@ -533,32 +535,33 @@ export function DetailPage({
             )}
 
             {/* Primary Play & Action Buttons */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-1 sm:gap-3">
+            <div className="flex flex-wrap items-center gap-2 pt-1 sm:gap-3">
               {playTarget && (
                 resumeTicks > 0 ? (
                   <>
                     <button
                       type="button"
                       onClick={() => handleStartPlay(playTarget, resumeTicks)}
-                      className="vc-btn-primary inline-flex h-11 items-center gap-2 rounded-2xl bg-white px-5 text-sm font-bold text-slate-950 shadow-xl sm:h-12 sm:px-6"
+                      className="vc-btn-primary inline-flex h-11 items-center gap-2 rounded-2xl bg-white px-4 text-sm font-bold text-slate-950 shadow-xl sm:h-12 sm:px-6"
                     >
                       <Play className="h-4 w-4 fill-current" />
-                      继续播放 ({formatTicks(resumeTicks)})
+                      <span>继续 ({formatTicks(resumeTicks)})</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => handleStartPlay(playTarget, 0)}
-                      className="vc-btn-glass inline-flex h-11 items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white backdrop-blur-md sm:h-12 sm:px-5"
+                      title="从头播放"
+                      className="vc-btn-glass inline-flex h-11 w-11 items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/10 text-sm font-semibold text-white backdrop-blur-md sm:h-12 sm:w-auto sm:px-5"
                     >
                       <RotateCcw className="h-4 w-4" />
-                      从头播放
+                      <span className="hidden sm:inline">从头播放</span>
                     </button>
                   </>
                 ) : (
                   <button
                     type="button"
                     onClick={() => handleStartPlay(playTarget, 0)}
-                    className="vc-btn-primary inline-flex h-11 items-center gap-2 rounded-2xl bg-white px-6 text-sm font-bold text-slate-950 shadow-xl sm:h-12 sm:px-7"
+                    className="vc-btn-primary inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl bg-white px-5 text-sm font-bold text-slate-950 shadow-xl sm:h-12 sm:flex-none sm:px-7"
                   >
                     <Play className="h-4 w-4 fill-current" />
                     {item.Type === 'Series'
@@ -590,14 +593,14 @@ export function DetailPage({
                   }
                 }}
                 title={item.UserData?.Played ? '标记为未看' : '标记为已看'}
-                className={`vc-btn-glass inline-flex h-11 items-center gap-1.5 rounded-2xl border px-3.5 text-xs font-semibold backdrop-blur-md sm:h-12 sm:px-4 ${
+                className={`vc-btn-glass inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 rounded-2xl border text-xs font-semibold backdrop-blur-md sm:h-12 sm:w-auto sm:px-4 ${
                   item.UserData?.Played
                     ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
                     : 'border-white/15 bg-white/8 text-slate-200'
                 }`}
               >
                 <Check className="h-4 w-4" />
-                <span>{item.UserData?.Played ? '已看' : '标记已看'}</span>
+                <span className="hidden sm:inline">{item.UserData?.Played ? '已看' : '标记已看'}</span>
               </button>
 
               {/* Favorite Toggle */}
@@ -622,7 +625,7 @@ export function DetailPage({
                   }
                 }}
                 title={item.UserData?.IsFavorite ? '取消收藏' : '收藏'}
-                className={`vc-btn-icon inline-flex h-11 w-11 items-center justify-center rounded-2xl border backdrop-blur-md sm:h-12 sm:w-12 ${
+                className={`vc-btn-icon inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border backdrop-blur-md sm:h-12 sm:w-12 ${
                   item.UserData?.IsFavorite
                     ? 'border-rose-400/50 bg-rose-500/20 text-rose-300'
                     : 'border-white/15 bg-white/8 text-slate-200'
@@ -633,19 +636,23 @@ export function DetailPage({
 
               {/* Admin / Delete Management Menu */}
               {canManage && (
-                <div ref={manageMenuRef} className="relative">
+                <div ref={manageMenuRef} className="relative shrink-0">
                   <button
                     type="button"
                     onClick={() => setManageMenuOpen((v) => !v)}
                     title="管理媒体"
-                    className="vc-btn-glass inline-flex h-11 items-center gap-1.5 rounded-2xl border border-white/15 bg-white/8 px-3.5 text-xs font-semibold text-white backdrop-blur-md sm:h-12 sm:px-4"
+                    className={`vc-btn-glass inline-flex h-11 w-11 items-center justify-center gap-1.5 rounded-2xl border text-xs font-semibold text-white backdrop-blur-md sm:h-12 sm:w-auto sm:px-4 ${
+                      manageMenuOpen
+                        ? 'border-sky-400/60 bg-sky-500/20'
+                        : 'border-white/15 bg-white/8'
+                    }`}
                   >
                     <MoreHorizontal className="h-4 w-4" />
-                    <span>管理</span>
+                    <span className="hidden sm:inline">管理</span>
                   </button>
 
                   {manageMenuOpen && (
-                    <div className="absolute left-0 top-13 z-40 w-52 overflow-hidden rounded-2xl border border-white/15 bg-[#0f172a]/98 p-1.5 shadow-2xl backdrop-blur-xl sm:left-auto sm:right-0">
+                    <div className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-52 overflow-hidden rounded-2xl border border-white/15 bg-[#0f172a] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.7)] ring-1 ring-white/10">
                       {user.isAdmin && (
                         <>
                           <button
