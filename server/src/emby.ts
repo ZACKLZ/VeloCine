@@ -51,7 +51,7 @@ export interface NormalizedMediaSource {
 const GRAPHICAL_SUB_CODECS = new Set(['pgssub', 'pgs', 'dvdsub', 'dvbsub', 'vobsub', 'hdmv_pgs_subtitle']);
 
 export function buildEmbyAuthHeader(deviceId: string, token?: string): string {
-  const base = `MediaBrowser Client="${config.clientName}", Device="CarBrowser", DeviceId="${deviceId}", Version="${config.clientVersion}"`;
+  const base = `MediaBrowser Client="${config.clientName}", Device="WebBrowser", DeviceId="${deviceId}", Version="${config.clientVersion}"`;
   return token ? `${base}, Token="${token}"` : base;
 }
 
@@ -62,6 +62,8 @@ async function embyFetch(
     session?: UserSession;
     deviceId?: string;
     body?: unknown;
+    rawBody?: string | Uint8Array;
+    contentType?: string;
     timeoutMs?: number;
     accept?: string;
   } = {}
@@ -77,8 +79,13 @@ async function embyFetch(
   if (options.session?.embyToken) {
     headers['X-Emby-Token'] = options.session.embyToken;
   }
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
+  let bodyPayload: BodyInit | undefined;
+  if (options.rawBody !== undefined) {
+    bodyPayload = options.rawBody as BodyInit;
+    if (options.contentType) headers['Content-Type'] = options.contentType;
+  } else if (options.body !== undefined) {
+    headers['Content-Type'] = options.contentType || 'application/json';
+    bodyPayload = JSON.stringify(options.body);
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 12000);
@@ -86,7 +93,7 @@ async function embyFetch(
     return await fetch(url, {
       method: options.method || 'GET',
       headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body: bodyPayload,
       signal: controller.signal,
     });
   } finally {
@@ -220,9 +227,358 @@ export async function getItems(
 
 export async function getItemDetail(session: UserSession, itemId: string) {
   return embyJson<any>(
-    `/emby/Users/${session.embyUserId}/Items/${encodeURIComponent(itemId)}?Fields=Overview,Genres,People,MediaSources,RunTimeTicks,ProductionYear,CommunityRating,OfficialRating,BackdropImageTags,ParentBackdropItemId,ParentThumbItemId`,
+    `/emby/Users/${session.embyUserId}/Items/${encodeURIComponent(itemId)}?Fields=Overview,Genres,People,MediaSources,RunTimeTicks,ProductionYear,CommunityRating,OfficialRating,BackdropImageTags,ParentBackdropItemId,ParentThumbItemId,OriginalTitle,SortName,PremiereDate,Taglines,Studios,Tags,ProviderIds,LockedFields,LockData,Path,ExternalUrls,DateCreated`,
     { session }
   );
+}
+
+export async function getUserProfile(session: UserSession): Promise<{
+  id: string;
+  name: string;
+  isAdmin: boolean;
+  canDelete: boolean;
+}> {
+  const user = await embyJson<{
+    Id: string;
+    Name: string;
+    Policy?: { IsAdministrator?: boolean; EnableContentDeletion?: boolean };
+  }>(`/emby/Users/${encodeURIComponent(session.embyUserId)}`, { session, timeoutMs: 6000 });
+  const isAdmin = Boolean(user.Policy?.IsAdministrator);
+  const canDelete = isAdmin || Boolean(user.Policy?.EnableContentDeletion);
+  return {
+    id: user.Id,
+    name: user.Name,
+    isAdmin,
+    canDelete,
+  };
+}
+
+export async function setItemPlayed(
+  session: UserSession,
+  itemId: string,
+  played: boolean
+): Promise<any> {
+  return embyJson<any>(
+    `/emby/Users/${encodeURIComponent(session.embyUserId)}/PlayedItems/${encodeURIComponent(itemId)}`,
+    { method: played ? 'POST' : 'DELETE', session, timeoutMs: 8000 }
+  );
+}
+
+export async function setItemFavorite(
+  session: UserSession,
+  itemId: string,
+  favorite: boolean
+): Promise<any> {
+  return embyJson<any>(
+    `/emby/Users/${encodeURIComponent(session.embyUserId)}/FavoriteItems/${encodeURIComponent(itemId)}`,
+    { method: favorite ? 'POST' : 'DELETE', session, timeoutMs: 8000 }
+  );
+}
+
+export async function deleteEmbyItem(session: UserSession, itemId: string): Promise<void> {
+  const res = await embyFetch(`/emby/Items/${encodeURIComponent(itemId)}`, {
+    method: 'DELETE',
+    session,
+    timeoutMs: 15000,
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    const err = new Error(`Emby delete failed (${res.status}): ${text.slice(0, 200)}`) as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = res.status;
+    throw err;
+  }
+}
+
+export interface EditableMetadataPatch {
+  Name?: string;
+  OriginalTitle?: string;
+  SortName?: string;
+  ProductionYear?: number | null;
+  PremiereDate?: string | null;
+  CommunityRating?: number | null;
+  OfficialRating?: string;
+  Overview?: string;
+  Genres?: string[];
+  Tags?: string[];
+  Taglines?: string[];
+  ProviderIds?: Record<string, string>;
+  LockData?: boolean;
+  LockedFields?: string[];
+}
+
+export async function updateEmbyItemMetadata(
+  session: UserSession,
+  itemId: string,
+  patch: EditableMetadataPatch
+): Promise<void> {
+  // Always read the full Emby item first so POST /emby/Items/{id} preserves untouched fields
+  const existing = await embyJson<Record<string, any>>(
+    `/emby/Users/${encodeURIComponent(session.embyUserId)}/Items/${encodeURIComponent(itemId)}`,
+    { session, timeoutMs: 10000 }
+  );
+
+  const merged: Record<string, any> = { ...existing };
+
+  if (patch.Name !== undefined) merged.Name = patch.Name;
+  if (patch.OriginalTitle !== undefined) merged.OriginalTitle = patch.OriginalTitle;
+  if (patch.SortName !== undefined) {
+    merged.SortName = patch.SortName;
+    merged.ForcedSortName = patch.SortName;
+  }
+  if (patch.ProductionYear !== undefined) {
+    merged.ProductionYear = patch.ProductionYear === null ? undefined : Number(patch.ProductionYear);
+  }
+  if (patch.PremiereDate !== undefined) {
+    merged.PremiereDate = patch.PremiereDate || undefined;
+  }
+  if (patch.CommunityRating !== undefined) {
+    merged.CommunityRating =
+      patch.CommunityRating === null ? undefined : Number(patch.CommunityRating);
+  }
+  if (patch.OfficialRating !== undefined) merged.OfficialRating = patch.OfficialRating;
+  if (patch.Overview !== undefined) merged.Overview = patch.Overview;
+  if (patch.Genres !== undefined) merged.Genres = patch.Genres;
+  if (patch.Tags !== undefined) {
+    merged.TagItems = patch.Tags.map((name) => ({ Name: name }));
+    merged.Tags = patch.Tags;
+  }
+  if (patch.Taglines !== undefined) merged.Taglines = patch.Taglines;
+  if (patch.ProviderIds !== undefined) {
+    const cleanProviders: Record<string, string> = {};
+    for (const [k, v] of Object.entries(patch.ProviderIds)) {
+      const trimmed = String(v || '').trim();
+      if (trimmed) cleanProviders[k] = trimmed;
+    }
+    merged.ProviderIds = cleanProviders;
+  }
+  if (patch.LockData !== undefined) merged.LockData = patch.LockData;
+  if (patch.LockedFields !== undefined) merged.LockedFields = patch.LockedFields;
+
+  const res = await embyFetch(`/emby/Items/${encodeURIComponent(itemId)}`, {
+    method: 'POST',
+    session,
+    body: merged,
+    timeoutMs: 15000,
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    const err = new Error(`Emby update failed (${res.status}): ${text.slice(0, 200)}`) as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = res.status;
+    throw err;
+  }
+}
+
+export async function refreshEmbyItem(
+  session: UserSession,
+  itemId: string,
+  options: {
+    mode?: 'Default' | 'FullRefresh';
+    replaceMetadata?: boolean;
+    replaceImages?: boolean;
+  } = {}
+): Promise<void> {
+  const mode = options.mode === 'FullRefresh' ? 'FullRefresh' : 'Default';
+  const qs = new URLSearchParams({
+    Recursive: 'true',
+    MetadataRefreshMode: mode,
+    ImageRefreshMode: mode,
+    ReplaceAllMetadata: options.replaceMetadata ? 'true' : 'false',
+    ReplaceAllImages: options.replaceImages ? 'true' : 'false',
+  });
+  const res = await embyFetch(`/emby/Items/${encodeURIComponent(itemId)}/Refresh?${qs}`, {
+    method: 'POST',
+    session,
+    timeoutMs: 12000,
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    const err = new Error(`Emby refresh failed (${res.status}): ${text.slice(0, 200)}`) as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = res.status;
+    throw err;
+  }
+}
+
+const VALID_REMOTE_SEARCH_TYPES = new Set([
+  'Movie',
+  'Series',
+  'Season',
+  'Episode',
+  'BoxSet',
+  'MusicAlbum',
+  'MusicArtist',
+  'Person',
+]);
+
+export async function remoteSearchItem(
+  session: UserSession,
+  itemId: string,
+  itemType: string,
+  search: { name?: string; year?: number; tmdbId?: string; tvdbId?: string; imdbId?: string }
+): Promise<any[]> {
+  const safeType = VALID_REMOTE_SEARCH_TYPES.has(itemType) ? itemType : 'Movie';
+  const providerIds: Record<string, string> = {};
+  if (search.tmdbId?.trim()) providerIds.Tmdb = search.tmdbId.trim();
+  if (search.tvdbId?.trim()) providerIds.Tvdb = search.tvdbId.trim();
+  if (search.imdbId?.trim()) providerIds.Imdb = search.imdbId.trim();
+
+  const searchInfo: Record<string, any> = {};
+  if (search.name?.trim()) searchInfo.Name = search.name.trim();
+  if (search.year && Number.isFinite(search.year)) searchInfo.Year = search.year;
+  if (Object.keys(providerIds).length > 0) searchInfo.ProviderIds = providerIds;
+
+  return embyJson<any[]>(`/emby/Items/RemoteSearch/${safeType}`, {
+    method: 'POST',
+    session,
+    body: {
+      SearchInfo: searchInfo,
+      ItemId: itemId,
+      IncludeDisabledProviders: false,
+    },
+    timeoutMs: 20000,
+  });
+}
+
+export async function applyRemoteSearch(
+  session: UserSession,
+  itemId: string,
+  result: Record<string, any>,
+  replaceAllImages = false
+): Promise<void> {
+  const qs = new URLSearchParams({
+    ReplaceAllImages: replaceAllImages ? 'true' : 'false',
+  });
+  const res = await embyFetch(
+    `/emby/Items/RemoteSearch/Apply/${encodeURIComponent(itemId)}?${qs}`,
+    {
+      method: 'POST',
+      session,
+      body: result,
+      timeoutMs: 25000,
+    }
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    const err = new Error(`Emby identify apply failed (${res.status}): ${text.slice(0, 200)}`) as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = res.status;
+    throw err;
+  }
+}
+
+export async function getEmbyItemImages(session: UserSession, itemId: string): Promise<any[]> {
+  return embyJson<any[]>(`/emby/Items/${encodeURIComponent(itemId)}/Images`, {
+    session,
+    timeoutMs: 8000,
+  });
+}
+
+export async function getEmbyRemoteImages(
+  session: UserSession,
+  itemId: string,
+  type: string,
+  startIndex = 0,
+  limit = 24
+): Promise<{ Images: any[]; TotalRecordCount: number; Providers: string[] }> {
+  const qs = new URLSearchParams({
+    type,
+    startIndex: String(startIndex),
+    limit: String(limit),
+    IncludeAllLanguages: 'true',
+  });
+  return embyJson<{ Images: any[]; TotalRecordCount: number; Providers: string[] }>(
+    `/emby/Items/${encodeURIComponent(itemId)}/RemoteImages?${qs}`,
+    { session, timeoutMs: 20000 }
+  );
+}
+
+export async function downloadEmbyRemoteImage(
+  session: UserSession,
+  itemId: string,
+  type: string,
+  imageUrl: string,
+  providerName?: string
+): Promise<void> {
+  const qs = new URLSearchParams({
+    Type: type,
+    ImageUrl: imageUrl,
+  });
+  if (providerName) qs.set('ProviderName', providerName);
+  const res = await embyFetch(
+    `/emby/Items/${encodeURIComponent(itemId)}/RemoteImages/Download?${qs}`,
+    {
+      method: 'POST',
+      session,
+      timeoutMs: 25000,
+    }
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    const err = new Error(`Emby image download failed (${res.status}): ${text.slice(0, 200)}`) as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = res.status;
+    throw err;
+  }
+}
+
+export async function uploadEmbyItemImage(
+  session: UserSession,
+  itemId: string,
+  type: string,
+  base64: string,
+  contentType: string
+): Promise<void> {
+  const cleanBase64 = base64.replace(/^data:[^;]+;base64,/, '');
+  const res = await embyFetch(
+    `/emby/Items/${encodeURIComponent(itemId)}/Images/${encodeURIComponent(type)}`,
+    {
+      method: 'POST',
+      session,
+      rawBody: cleanBase64,
+      contentType,
+      timeoutMs: 25000,
+    }
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    const err = new Error(`Emby image upload failed (${res.status}): ${text.slice(0, 200)}`) as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = res.status;
+    throw err;
+  }
+}
+
+export async function deleteEmbyItemImage(
+  session: UserSession,
+  itemId: string,
+  type: string,
+  index?: number
+): Promise<void> {
+  const suffix = index !== undefined && Number.isFinite(index) ? `/${index}` : '';
+  const res = await embyFetch(
+    `/emby/Items/${encodeURIComponent(itemId)}/Images/${encodeURIComponent(type)}${suffix}`,
+    {
+      method: 'DELETE',
+      session,
+      timeoutMs: 10000,
+    }
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    const err = new Error(`Emby image delete failed (${res.status}): ${text.slice(0, 200)}`) as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = res.status;
+    throw err;
+  }
 }
 
 export async function getSeasons(session: UserSession, seriesId: string) {
@@ -494,4 +850,101 @@ export async function findSampleStrmItem(session: UserSession): Promise<{
     }
   }
   return null;
+}
+
+// ===== Admin Dashboard / Console APIs =====
+
+export async function getSystemInfo(session: UserSession): Promise<any> {
+  return embyJson<any>('/emby/System/Info', { session, timeoutMs: 8000 });
+}
+
+export async function getVirtualFolders(session: UserSession): Promise<any[]> {
+  return embyJson<any[]>('/emby/Library/VirtualFolders', { session, timeoutMs: 8000 });
+}
+
+export async function refreshAllLibraries(session: UserSession): Promise<void> {
+  const res = await embyFetch('/emby/Library/Refresh', {
+    method: 'POST',
+    session,
+    timeoutMs: 10000,
+  });
+  if (!res.ok) {
+    throw new Error(`Emby library refresh failed (${res.status})`);
+  }
+}
+
+export async function getScheduledTasks(session: UserSession): Promise<any[]> {
+  return embyJson<any[]>('/emby/ScheduledTasks', { session, timeoutMs: 8000 });
+}
+
+export async function startScheduledTask(session: UserSession, taskId: string): Promise<void> {
+  const res = await embyFetch(`/emby/ScheduledTasks/Running/${encodeURIComponent(taskId)}`, {
+    method: 'POST',
+    session,
+    timeoutMs: 10000,
+  });
+  if (!res.ok) {
+    throw new Error(`Emby start task failed (${res.status})`);
+  }
+}
+
+export async function stopScheduledTask(session: UserSession, taskId: string): Promise<void> {
+  const res = await embyFetch(`/emby/ScheduledTasks/Running/${encodeURIComponent(taskId)}`, {
+    method: 'DELETE',
+    session,
+    timeoutMs: 10000,
+  });
+  if (!res.ok) {
+    throw new Error(`Emby stop task failed (${res.status})`);
+  }
+}
+
+export async function getActiveSessions(session: UserSession): Promise<any[]> {
+  return embyJson<any[]>('/emby/Sessions', { session, timeoutMs: 8000 });
+}
+
+export async function stopSessionPlayback(session: UserSession, sessionId: string): Promise<void> {
+  const res = await embyFetch(`/emby/Sessions/${encodeURIComponent(sessionId)}/Playing/Stop`, {
+    method: 'POST',
+    session,
+    timeoutMs: 8000,
+  });
+  if (!res.ok) {
+    throw new Error(`Emby stop session failed (${res.status})`);
+  }
+}
+
+export async function getSystemLogs(session: UserSession): Promise<any[]> {
+  return embyJson<any[]>('/emby/System/Logs', { session, timeoutMs: 8000 });
+}
+
+export async function getSystemLogContent(session: UserSession, name: string): Promise<string> {
+  const res = await embyFetch(`/emby/System/Logs/Log?name=${encodeURIComponent(name)}`, {
+    session,
+    accept: 'text/plain, */*',
+    timeoutMs: 12000,
+  });
+  if (!res.ok) {
+    throw new Error(`Emby log fetch failed (${res.status})`);
+  }
+  const text = await res.text();
+  // Return tail up to 250 lines / 40KB to keep mobile UI snappy
+  const lines = text.split(/\r?\n/);
+  const tail = lines.slice(-250).join('\n');
+  return tail.length > 40000 ? tail.slice(-40000) : tail;
+}
+
+export async function getInstalledPlugins(session: UserSession): Promise<any[]> {
+  return embyJson<any[]>('/emby/Plugins', { session, timeoutMs: 8000 });
+}
+
+export async function restartEmbyServer(session: UserSession): Promise<void> {
+  const res = await embyFetch('/emby/System/Restart', {
+    method: 'POST',
+    session,
+    timeoutMs: 10000,
+  });
+  if (!res.ok) {
+    throw new Error(`Emby restart failed (${res.status})`);
+  }
 }

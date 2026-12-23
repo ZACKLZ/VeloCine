@@ -1,15 +1,27 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
+  FilePenLine,
   Film,
+  Heart,
+  Image as ImageIcon,
   Layers,
+  MoreHorizontal,
   Play,
+  RefreshCw,
   RotateCcw,
+  Sparkles,
   Star,
+  Trash2,
 } from 'lucide-react';
 import { CompatDialog } from '../components/CompatDialog';
+import { DeleteItemModal } from '../components/DeleteItemModal';
 import { HorizontalRow } from '../components/HorizontalRow';
+import { IdentifyModal } from '../components/IdentifyModal';
+import { ImageManagerModal } from '../components/ImageManagerModal';
+import { MetadataEditorModal } from '../components/MetadataEditorModal';
 import { SmartImage } from '../components/SmartImage';
 import { api, formatTicks, getEmbyImageUrl } from '../lib/api';
 import {
@@ -19,6 +31,7 @@ import {
 } from '../lib/mediaSource';
 import { evaluateMediaCompatibility } from '../lib/probe';
 import type {
+  AuthUser,
   ClientProbeResult,
   CompatibilityAssessment,
   EmbyItem,
@@ -29,6 +42,7 @@ import type {
 
 interface DetailPageProps {
   itemId: string;
+  user: AuthUser;
   probe: ClientProbeResult | null;
   preferences: UserPreferences;
   onPlay: (params: {
@@ -38,9 +52,17 @@ interface DetailPageProps {
     startTicks?: number;
     episodes?: EmbyItem[];
   }) => void;
+  onDeleted: () => void;
 }
 
-export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPageProps) {
+export function DetailPage({
+  itemId,
+  user,
+  probe,
+  preferences,
+  onPlay,
+  onDeleted,
+}: DetailPageProps) {
   const [item, setItem] = useState<EmbyItem | null>(null);
   const [seasons, setSeasons] = useState<EmbyItem[]>([]);
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
@@ -50,6 +72,17 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
   const [selectedSourceId, setSelectedSourceId] = useState<string>('');
   const [logoFailed, setLogoFailed] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [imageBust, setImageBust] = useState(0);
+
+  // Management modals & menu
+  const [manageMenuOpen, setManageMenuOpen] = useState(false);
+  const manageMenuRef = useRef<HTMLDivElement>(null);
+  const [editTarget, setEditTarget] = useState<EmbyItem | null>(null);
+  const [identifyTarget, setIdentifyTarget] = useState<EmbyItem | null>(null);
+  const [imageTarget, setImageTarget] = useState<EmbyItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<EmbyItem | null>(null);
+  const [actionToast, setActionToast] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const [pendingPlay, setPendingPlay] = useState<{
     target: EmbyItem;
@@ -57,6 +90,41 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
     startTicks: number;
     assessment: CompatibilityAssessment;
   } | null>(null);
+
+  const canManage = Boolean(user.isAdmin || user.canDelete);
+
+  const showToast = useCallback((msg: string) => {
+    setActionToast(msg);
+    window.setTimeout(() => {
+      setActionToast((prev) => (prev === msg ? null : prev));
+    }, 2600);
+  }, []);
+
+  useEffect(() => {
+    if (!manageMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (manageMenuRef.current && !manageMenuRef.current.contains(e.target as Node)) {
+        setManageMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [manageMenuOpen]);
+
+  const reloadDetail = useCallback(async () => {
+    const detail = await api.getItem(itemId);
+    setItem(detail);
+    setLogoFailed(false);
+    setImageBust(Date.now());
+    if (detail.Type === 'Series') {
+      const sList = await api.getSeasons(detail.Id);
+      setSeasons(sList);
+      if (selectedSeasonId) {
+        const eps = await api.getEpisodes(detail.Id, selectedSeasonId);
+        setEpisodes(eps);
+      }
+    }
+  }, [itemId, selectedSeasonId]);
 
   const mediaSource = useMemo(
     () => pickDefaultMediaSource(mediaSources, selectedSourceId, preferences.preferredSourceType),
@@ -231,21 +299,22 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
         <SmartImage
           srcs={[
             item.BackdropImageTags?.length
-              ? getEmbyImageUrl(item.Id, 'Backdrop', 1440, item.BackdropImageTags[0])
+              ? getEmbyImageUrl(item.Id, 'Backdrop', 1440, item.BackdropImageTags[0], imageBust || undefined)
               : null,
             item.ParentBackdropItemId
               ? getEmbyImageUrl(
                   item.ParentBackdropItemId,
                   'Backdrop',
                   1440,
-                  item.ParentBackdropImageTags?.[0]
+                  item.ParentBackdropImageTags?.[0],
+                  imageBust || undefined
                 )
               : null,
             item.ImageTags?.Thumb
-              ? getEmbyImageUrl(item.Id, 'Thumb', 1440, item.ImageTags.Thumb)
+              ? getEmbyImageUrl(item.Id, 'Thumb', 1440, item.ImageTags.Thumb, imageBust || undefined)
               : null,
             item.ImageTags?.Primary
-              ? getEmbyImageUrl(item.Id, 'Primary', 1200, item.ImageTags.Primary)
+              ? getEmbyImageUrl(item.Id, 'Primary', 1200, item.ImageTags.Primary, imageBust || undefined)
               : null,
           ]}
           alt={item.Name}
@@ -262,13 +331,13 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
               <SmartImage
                 srcs={[
                   item.ImageTags?.Primary
-                    ? getEmbyImageUrl(item.Id, 'Primary', 480, item.ImageTags.Primary)
+                    ? getEmbyImageUrl(item.Id, 'Primary', 480, item.ImageTags.Primary, imageBust || undefined)
                     : null,
                   item.SeriesId && item.SeriesPrimaryImageTag
-                    ? getEmbyImageUrl(item.SeriesId, 'Primary', 480, item.SeriesPrimaryImageTag)
+                    ? getEmbyImageUrl(item.SeriesId, 'Primary', 480, item.SeriesPrimaryImageTag, imageBust || undefined)
                     : null,
                   item.BackdropImageTags?.length
-                    ? getEmbyImageUrl(item.Id, 'Backdrop', 640, item.BackdropImageTags[0])
+                    ? getEmbyImageUrl(item.Id, 'Backdrop', 640, item.BackdropImageTags[0], imageBust || undefined)
                     : null,
                 ]}
                 alt={item.Name}
@@ -292,13 +361,13 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
                 <SmartImage
                   srcs={[
                     item.ImageTags?.Primary
-                      ? getEmbyImageUrl(item.Id, 'Primary', 360, item.ImageTags.Primary)
+                      ? getEmbyImageUrl(item.Id, 'Primary', 360, item.ImageTags.Primary, imageBust || undefined)
                       : null,
                     item.SeriesId && item.SeriesPrimaryImageTag
-                      ? getEmbyImageUrl(item.SeriesId, 'Primary', 360, item.SeriesPrimaryImageTag)
+                      ? getEmbyImageUrl(item.SeriesId, 'Primary', 360, item.SeriesPrimaryImageTag, imageBust || undefined)
                       : null,
                     item.BackdropImageTags?.length
-                      ? getEmbyImageUrl(item.Id, 'Backdrop', 480, item.BackdropImageTags[0])
+                      ? getEmbyImageUrl(item.Id, 'Backdrop', 480, item.BackdropImageTags[0], imageBust || undefined)
                       : null,
                   ]}
                   alt={item.Name}
@@ -314,7 +383,7 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
               <div className="min-w-0 flex-1">
                 {hasLogo ? (
                   <img
-                    src={getEmbyImageUrl(item.Id, 'Logo', 640, item.ImageTags?.Logo)}
+                    src={getEmbyImageUrl(item.Id, 'Logo', 640, item.ImageTags?.Logo, imageBust || undefined)}
                     alt={item.Name}
                     onError={() => setLogoFailed(true)}
                     className="mb-2 max-h-14 w-auto max-w-[220px] object-contain drop-shadow-[0_4px_16px_rgba(0,0,0,0.8)] sm:max-h-20 sm:max-w-[320px] md:max-h-24 md:max-w-[420px]"
@@ -463,15 +532,15 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
               </div>
             )}
 
-            {/* Primary Play Buttons */}
-            {playTarget && (
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                {resumeTicks > 0 ? (
+            {/* Primary Play & Action Buttons */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1 sm:gap-3">
+              {playTarget && (
+                resumeTicks > 0 ? (
                   <>
                     <button
                       type="button"
                       onClick={() => handleStartPlay(playTarget, resumeTicks)}
-                      className="vc-btn-primary inline-flex h-12 items-center gap-2 rounded-2xl bg-white px-6 text-sm font-bold text-slate-950 shadow-xl"
+                      className="vc-btn-primary inline-flex h-11 items-center gap-2 rounded-2xl bg-white px-5 text-sm font-bold text-slate-950 shadow-xl sm:h-12 sm:px-6"
                     >
                       <Play className="h-4 w-4 fill-current" />
                       继续播放 ({formatTicks(resumeTicks)})
@@ -479,7 +548,7 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
                     <button
                       type="button"
                       onClick={() => handleStartPlay(playTarget, 0)}
-                      className="vc-btn-glass inline-flex h-12 items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-5 text-sm font-semibold text-white backdrop-blur-md"
+                      className="vc-btn-glass inline-flex h-11 items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white backdrop-blur-md sm:h-12 sm:px-5"
                     >
                       <RotateCcw className="h-4 w-4" />
                       从头播放
@@ -489,14 +558,178 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
                   <button
                     type="button"
                     onClick={() => handleStartPlay(playTarget, 0)}
-                    className="vc-btn-primary inline-flex h-12 items-center gap-2 rounded-2xl bg-white px-7 text-sm font-bold text-slate-950 shadow-xl"
+                    className="vc-btn-primary inline-flex h-11 items-center gap-2 rounded-2xl bg-white px-6 text-sm font-bold text-slate-950 shadow-xl sm:h-12 sm:px-7"
                   >
                     <Play className="h-4 w-4 fill-current" />
                     {item.Type === 'Series'
                       ? `播放第 ${playTarget.IndexNumber ?? 1} 集`
                       : '立即播放'}
                   </button>
-                )}
+                )
+              )}
+
+              {/* Played Toggle */}
+              <button
+                type="button"
+                disabled={busyAction === 'played'}
+                onClick={async () => {
+                  const nextPlayed = !item.UserData?.Played;
+                  setBusyAction('played');
+                  try {
+                    await api.setItemPlayed(item.Id, nextPlayed);
+                    setItem((prev) =>
+                      prev
+                        ? { ...prev, UserData: { ...(prev.UserData || {}), Played: nextPlayed } }
+                        : prev
+                    );
+                    showToast(nextPlayed ? '已标记为看过' : '已标记为未看');
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : '操作失败');
+                  } finally {
+                    setBusyAction(null);
+                  }
+                }}
+                title={item.UserData?.Played ? '标记为未看' : '标记为已看'}
+                className={`vc-btn-glass inline-flex h-11 items-center gap-1.5 rounded-2xl border px-3.5 text-xs font-semibold backdrop-blur-md sm:h-12 sm:px-4 ${
+                  item.UserData?.Played
+                    ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                    : 'border-white/15 bg-white/8 text-slate-200'
+                }`}
+              >
+                <Check className="h-4 w-4" />
+                <span>{item.UserData?.Played ? '已看' : '标记已看'}</span>
+              </button>
+
+              {/* Favorite Toggle */}
+              <button
+                type="button"
+                disabled={busyAction === 'favorite'}
+                onClick={async () => {
+                  const nextFav = !item.UserData?.IsFavorite;
+                  setBusyAction('favorite');
+                  try {
+                    await api.setItemFavorite(item.Id, nextFav);
+                    setItem((prev) =>
+                      prev
+                        ? { ...prev, UserData: { ...(prev.UserData || {}), IsFavorite: nextFav } }
+                        : prev
+                    );
+                    showToast(nextFav ? '已加入收藏' : '已取消收藏');
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : '操作失败');
+                  } finally {
+                    setBusyAction(null);
+                  }
+                }}
+                title={item.UserData?.IsFavorite ? '取消收藏' : '收藏'}
+                className={`vc-btn-icon inline-flex h-11 w-11 items-center justify-center rounded-2xl border backdrop-blur-md sm:h-12 sm:w-12 ${
+                  item.UserData?.IsFavorite
+                    ? 'border-rose-400/50 bg-rose-500/20 text-rose-300'
+                    : 'border-white/15 bg-white/8 text-slate-200'
+                }`}
+              >
+                <Heart className={`h-4 w-4 ${item.UserData?.IsFavorite ? 'fill-current' : ''}`} />
+              </button>
+
+              {/* Admin / Delete Management Menu */}
+              {canManage && (
+                <div ref={manageMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setManageMenuOpen((v) => !v)}
+                    title="管理媒体"
+                    className="vc-btn-glass inline-flex h-11 items-center gap-1.5 rounded-2xl border border-white/15 bg-white/8 px-3.5 text-xs font-semibold text-white backdrop-blur-md sm:h-12 sm:px-4"
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                    <span>管理</span>
+                  </button>
+
+                  {manageMenuOpen && (
+                    <div className="absolute left-0 top-13 z-40 w-52 overflow-hidden rounded-2xl border border-white/15 bg-[#0f172a]/98 p-1.5 shadow-2xl backdrop-blur-xl sm:left-auto sm:right-0">
+                      {user.isAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setManageMenuOpen(false);
+                              setEditTarget(item);
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium text-slate-200 hover:bg-white/10"
+                          >
+                            <FilePenLine className="h-4 w-4 text-sky-400" />
+                            <span>编辑元数据</span>
+                          </button>
+
+                          {(item.Type === 'Movie' || item.Type === 'Series') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setManageMenuOpen(false);
+                                setIdentifyTarget(item);
+                              }}
+                              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium text-slate-200 hover:bg-white/10"
+                            >
+                              <Sparkles className="h-4 w-4 text-emerald-400" />
+                              <span>匹配 / 识别信息</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setManageMenuOpen(false);
+                              setImageTarget(item);
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium text-slate-200 hover:bg-white/10"
+                          >
+                            <ImageIcon className="h-4 w-4 text-indigo-300" />
+                            <span>更换图片</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setManageMenuOpen(false);
+                              try {
+                                await api.refreshItem(item.Id, { mode: 'Default' });
+                                showToast('已触发刷新元数据，稍后可刷新页面');
+                              } catch (err) {
+                                showToast(err instanceof Error ? err.message : '刷新失败');
+                              }
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium text-slate-200 hover:bg-white/10"
+                          >
+                            <RefreshCw className="h-4 w-4 text-amber-300" />
+                            <span>刷新元数据</span>
+                          </button>
+                        </>
+                      )}
+
+                      {user.canDelete && (
+                        <>
+                          {user.isAdmin && <div className="my-1 border-t border-white/10" />}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setManageMenuOpen(false);
+                              setDeleteTarget(item);
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium text-rose-300 hover:bg-rose-500/20"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                            <span>删除媒体</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {actionToast && (
+              <div className="inline-flex rounded-xl border border-sky-400/35 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-200">
+                {actionToast}
               </div>
             )}
           </div>
@@ -599,8 +832,54 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 line-clamp-1 text-sm font-semibold text-white">
-                        {ep.Name}
+                      <div className="mt-0.5 flex items-center justify-between gap-2">
+                        <div className="line-clamp-1 text-sm font-semibold text-white">
+                          {ep.Name}
+                        </div>
+                        {canManage && (
+                          <span className="flex shrink-0 items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+                            {user.isAdmin && (
+                              <span
+                                role="button"
+                                tabIndex={0}
+                                title="编辑本集元数据"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEditTarget(ep);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.stopPropagation();
+                                    setEditTarget(ep);
+                                  }
+                                }}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-slate-300 hover:bg-sky-500/30 hover:text-white"
+                              >
+                                <FilePenLine className="h-3.5 w-3.5" />
+                              </span>
+                            )}
+                            {user.canDelete && (
+                              <span
+                                role="button"
+                                tabIndex={0}
+                                title="删除本集"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDeleteTarget(ep);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.stopPropagation();
+                                    setDeleteTarget(ep);
+                                  }
+                                }}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-slate-300 hover:bg-rose-500/30 hover:text-rose-200"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </span>
+                            )}
+                          </span>
+                        )}
                       </div>
                       {ep.Overview && (
                         <div className="mt-1 line-clamp-1 text-xs text-slate-400">
@@ -677,6 +956,51 @@ export function DetailPage({ itemId, probe, preferences, onPlay }: DetailPagePro
           }}
         />
       )}
+
+      {/* Management Modals */}
+      <MetadataEditorModal
+        open={Boolean(editTarget)}
+        item={editTarget}
+        onSaved={() => {
+          reloadDetail().catch(() => {});
+          showToast('元数据已更新');
+        }}
+        onClose={() => setEditTarget(null)}
+      />
+
+      <IdentifyModal
+        open={Boolean(identifyTarget)}
+        item={identifyTarget}
+        onApplied={() => {
+          reloadDetail().catch(() => {});
+          showToast('已应用匹配结果，稍后图片与简介将自动刷新');
+        }}
+        onClose={() => setIdentifyTarget(null)}
+      />
+
+      <ImageManagerModal
+        open={Boolean(imageTarget)}
+        item={imageTarget}
+        onChanged={() => {
+          reloadDetail().catch(() => {});
+        }}
+        onClose={() => setImageTarget(null)}
+      />
+
+      <DeleteItemModal
+        open={Boolean(deleteTarget)}
+        item={deleteTarget}
+        onDeleted={(deleted) => {
+          setDeleteTarget(null);
+          if (deleted.Id === item.Id) {
+            onDeleted();
+          } else {
+            setEpisodes((prev) => prev.filter((ep) => ep.Id !== deleted.Id));
+            showToast(`已删除「${deleted.Name}」`);
+          }
+        }}
+        onClose={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

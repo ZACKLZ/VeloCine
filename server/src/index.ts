@@ -16,6 +16,7 @@ async function main(): Promise<void> {
       level: process.env.LOG_LEVEL || 'info',
     },
     trustProxy: true,
+    bodyLimit: 12 * 1024 * 1024,
   });
 
   await app.register(cookie);

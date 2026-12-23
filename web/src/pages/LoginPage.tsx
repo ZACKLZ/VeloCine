@@ -58,7 +58,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
           />
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">VeloCine</h1>
-            <p className="mt-0.5 text-xs text-slate-400">Emby 多端直链影院</p>
+            <p className="mt-0.5 text-xs text-slate-400">免安装 Emby Web 客户端</p>
           </div>
         </div>
 

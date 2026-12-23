@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AdminConsoleModal } from './components/AdminConsoleModal';
 import { PlayerOverlay } from './components/PlayerOverlay';
 import { ProbeModal } from './components/ProbeModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -39,6 +40,7 @@ export function App() {
   const [probe, setProbe] = useState<ClientProbeResult | null>(() => loadSavedProbeResult());
   const [probeOpen, setProbeOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [consoleOpen, setConsoleOpen] = useState(false);
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
   const [serverDefaults, setServerDefaults] = useState<ServerDefaults>({ danmuConfigured: false });
   const [danmuDisplay, setDanmuDisplay] = useState<DanmuDisplaySettings>(() =>
@@ -137,6 +139,7 @@ export function App() {
             probe={probe}
             canGoBack={view.page !== 'home'}
             showProbe={view.page === 'home'}
+            showConsole={view.page === 'home' && Boolean(user.isAdmin)}
             onBack={goBack}
             onGoHome={() => {
               setHistory([]);
@@ -144,6 +147,7 @@ export function App() {
             }}
             onSearch={(query) => navigate({ page: 'search', query })}
             onOpenProbe={() => setProbeOpen(true)}
+            onOpenConsole={() => setConsoleOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
             onLogout={async () => {
               await api.logout().catch(() => {});
@@ -182,9 +186,11 @@ export function App() {
             {view.page === 'detail' && (
               <DetailPage
                 itemId={view.itemId}
+                user={user}
                 probe={probe}
                 preferences={preferences}
                 onPlay={(params) => setPlayerState(params)}
+                onDeleted={() => goBack()}
               />
             )}
           </main>
@@ -242,6 +248,12 @@ export function App() {
             }}
             onClose={() => setSettingsOpen(false)}
           />
+          {user.isAdmin && (
+            <AdminConsoleModal
+              open={consoleOpen}
+              onClose={() => setConsoleOpen(false)}
+            />
+          )}
         </>
       )}
     </div>

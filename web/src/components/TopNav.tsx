@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Activity, ArrowLeft, Download, LogOut, Search, Settings, X } from 'lucide-react';
+import { Activity, ArrowLeft, Download, LogOut, Search, Server, Settings, X } from 'lucide-react';
 import { usePwaInstall } from '../lib/pwa';
 import type { AuthUser, ClientProbeResult } from '../types';
 
@@ -8,10 +8,12 @@ interface TopNavProps {
   probe: ClientProbeResult | null;
   canGoBack: boolean;
   showProbe: boolean;
+  showConsole: boolean;
   onBack: () => void;
   onGoHome: () => void;
   onSearch: (query: string) => void;
   onOpenProbe: () => void;
+  onOpenConsole: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
 }
@@ -21,10 +23,12 @@ export function TopNav({
   probe,
   canGoBack,
   showProbe,
+  showConsole,
   onBack,
   onGoHome,
   onSearch,
   onOpenProbe,
+  onOpenConsole,
   onOpenSettings,
   onLogout,
 }: TopNavProps) {
@@ -156,6 +160,18 @@ export function TopNav({
               <span className="hidden rounded-md bg-black/30 px-2 py-0.5 text-xs text-sky-300 lg:inline-flex">
                 {probeBadge}
               </span>
+            </button>
+          )}
+
+          {showConsole && (
+            <button
+              type="button"
+              onClick={onOpenConsole}
+              title="Emby 控制台"
+              className="vc-btn-glass inline-flex h-10 w-10 items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/15 text-sm font-medium text-emerald-200 hover:bg-emerald-500/25 sm:h-11 sm:w-auto sm:px-3"
+            >
+              <Server className="h-4 w-4 text-emerald-400" />
+              <span className="hidden md:inline">控制台</span>
             </button>
           )}
 

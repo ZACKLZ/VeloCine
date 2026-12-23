@@ -39,7 +39,7 @@ export function CompatDialog({
               <AlertTriangle className="h-6 w-6" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-white">车机直链兼容性提醒</h3>
+              <h3 className="text-lg font-bold text-white">直链兼容性提醒</h3>
               <p className="line-clamp-1 text-xs text-amber-200/80">{title}</p>
             </div>
           </div>

@@ -1,12 +1,20 @@
 import type {
+  AdminLogFile,
+  AdminOverview,
+  AdminScheduledTask,
+  AdminSessionItem,
   AuthUser,
   DanmuAnime,
   DanmuComment,
   DanmuMatchResult,
+  EditableMetadataPatch,
+  EmbyImageInfo,
   EmbyItem,
+  EmbyRemoteImageInfo,
   LibraryLatestSection,
   MediaMarkers,
   MediaSource,
+  RemoteSearchResult,
   ServerDefaults,
   ServerDiagProbeResult,
   UserPreferences,
@@ -56,11 +64,17 @@ export function getEmbyImageUrl(
   itemId: string,
   imageType: 'Primary' | 'Backdrop' | 'Thumb' | 'Logo' = 'Primary',
   maxWidth = 480,
-  tag?: string
+  tag?: string,
+  bust?: number | string
 ): string {
   const qs = new URLSearchParams({ maxWidth: String(maxWidth), quality: '88' });
   if (tag) qs.set('tag', tag);
+  if (bust !== undefined && bust !== '') qs.set('v', String(bust));
   return `/api/emby/image/${encodeURIComponent(itemId)}/${imageType}?${qs}`;
+}
+
+export function getRemoteImageProxyUrl(remoteUrl: string): string {
+  return `/api/emby/remote-image-proxy?url=${encodeURIComponent(remoteUrl)}`;
 }
 
 export function formatTicks(ticks?: number): string {
@@ -210,4 +224,120 @@ export const api = {
       `/api/danmu/comments/${encodeURIComponent(String(episodeId))}${qs}`
     );
   },
+
+  setItemPlayed: (itemId: string, played: boolean) =>
+    apiFetch<{ ok: boolean; userData: any }>(`/api/items/${encodeURIComponent(itemId)}/played`, {
+      method: 'POST',
+      body: JSON.stringify({ played }),
+    }),
+
+  setItemFavorite: (itemId: string, favorite: boolean) =>
+    apiFetch<{ ok: boolean; userData: any }>(`/api/items/${encodeURIComponent(itemId)}/favorite`, {
+      method: 'POST',
+      body: JSON.stringify({ favorite }),
+    }),
+
+  deleteItem: (itemId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/items/${encodeURIComponent(itemId)}`, {
+      method: 'DELETE',
+    }),
+
+  updateItemMetadata: (itemId: string, patch: EditableMetadataPatch) =>
+    apiFetch<{ ok: boolean }>(`/api/items/${encodeURIComponent(itemId)}/metadata`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+
+  refreshItem: (
+    itemId: string,
+    options: { mode?: 'Default' | 'FullRefresh'; replaceMetadata?: boolean; replaceImages?: boolean } = {}
+  ) =>
+    apiFetch<{ ok: boolean }>(`/api/items/${encodeURIComponent(itemId)}/refresh`, {
+      method: 'POST',
+      body: JSON.stringify(options),
+    }),
+
+  identifySearch: (
+    itemId: string,
+    payload: {
+      itemType: string;
+      name?: string;
+      year?: number;
+      tmdbId?: string;
+      tvdbId?: string;
+      imdbId?: string;
+    }
+  ) =>
+    apiFetch<{ results: RemoteSearchResult[] }>(
+      `/api/items/${encodeURIComponent(itemId)}/identify/search`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  identifyApply: (itemId: string, result: RemoteSearchResult, replaceAllImages = false) =>
+    apiFetch<{ ok: boolean }>(`/api/items/${encodeURIComponent(itemId)}/identify/apply`, {
+      method: 'POST',
+      body: JSON.stringify({ result, replaceAllImages }),
+    }),
+
+  getItemImages: (itemId: string) =>
+    apiFetch<{ images: EmbyImageInfo[] }>(`/api/items/${encodeURIComponent(itemId)}/images`),
+
+  getRemoteImages: (itemId: string, type: string, startIndex = 0, limit = 24) => {
+    const qs = new URLSearchParams({
+      type,
+      startIndex: String(startIndex),
+      limit: String(limit),
+    });
+    return apiFetch<{ Images: EmbyRemoteImageInfo[]; TotalRecordCount: number; Providers: string[] }>(
+      `/api/items/${encodeURIComponent(itemId)}/images/remote?${qs}`
+    );
+  },
+
+  downloadRemoteImage: (itemId: string, type: string, imageUrl: string, providerName?: string) =>
+    apiFetch<{ ok: boolean }>(`/api/items/${encodeURIComponent(itemId)}/images/remote/download`, {
+      method: 'POST',
+      body: JSON.stringify({ type, imageUrl, providerName }),
+    }),
+
+  uploadItemImage: (itemId: string, type: string, contentType: string, base64: string) =>
+    apiFetch<{ ok: boolean }>(`/api/items/${encodeURIComponent(itemId)}/images/upload`, {
+      method: 'POST',
+      body: JSON.stringify({ type, contentType, base64 }),
+    }),
+
+  deleteItemImage: (itemId: string, type: string, index?: number) => {
+    const qs = index !== undefined ? `?index=${index}` : '';
+    return apiFetch<{ ok: boolean }>(
+      `/api/items/${encodeURIComponent(itemId)}/images/${encodeURIComponent(type)}${qs}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  // Admin Console / Dashboard
+  getAdminOverview: () => apiFetch<AdminOverview>('/api/admin/overview'),
+  refreshAllLibraries: () =>
+    apiFetch<{ ok: boolean }>('/api/admin/libraries/refresh', { method: 'POST' }),
+  getAdminTasks: () => apiFetch<{ tasks: AdminScheduledTask[] }>('/api/admin/tasks'),
+  startAdminTask: (taskId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/admin/tasks/${encodeURIComponent(taskId)}/start`, {
+      method: 'POST',
+    }),
+  stopAdminTask: (taskId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/admin/tasks/${encodeURIComponent(taskId)}/stop`, {
+      method: 'POST',
+    }),
+  getAdminSessions: () => apiFetch<{ sessions: AdminSessionItem[] }>('/api/admin/sessions'),
+  stopAdminSession: (sessionId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/admin/sessions/${encodeURIComponent(sessionId)}/stop`, {
+      method: 'POST',
+    }),
+  getAdminLogs: () => apiFetch<{ logs: AdminLogFile[] }>('/api/admin/logs'),
+  getAdminLogContent: (name: string) =>
+    apiFetch<{ name: string; content: string }>(
+      `/api/admin/logs/content?name=${encodeURIComponent(name)}`
+    ),
+  restartEmby: () => apiFetch<{ ok: boolean }>('/api/admin/restart', { method: 'POST' }),
 };

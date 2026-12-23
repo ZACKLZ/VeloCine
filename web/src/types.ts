@@ -1,6 +1,8 @@
 export interface AuthUser {
   id: string;
   name: string;
+  isAdmin?: boolean;
+  canDelete?: boolean;
 }
 
 export interface EmbyStream {
@@ -78,13 +80,137 @@ export interface EmbyItem {
   ParentBackdropImageTags?: string[];
   ParentThumbItemId?: string;
   ParentThumbImageTag?: string;
+  OriginalTitle?: string;
+  SortName?: string;
+  PremiereDate?: string;
+  Taglines?: string[];
+  Tags?: string[];
+  Studios?: Array<{ Name: string }>;
+  ProviderIds?: Record<string, string>;
+  LockedFields?: string[];
+  LockData?: boolean;
+  Path?: string;
+  DateCreated?: string;
   CollectionType?: string;
   UserData?: {
     PlaybackPositionTicks?: number;
     PlayedPercentage?: number;
     Played?: boolean;
+    IsFavorite?: boolean;
   };
   MediaSources?: any[];
+}
+
+export interface EditableMetadataPatch {
+  Name?: string;
+  OriginalTitle?: string;
+  SortName?: string;
+  ProductionYear?: number | null;
+  PremiereDate?: string | null;
+  CommunityRating?: number | null;
+  OfficialRating?: string;
+  Overview?: string;
+  Genres?: string[];
+  Tags?: string[];
+  Taglines?: string[];
+  ProviderIds?: Record<string, string>;
+  LockData?: boolean;
+  LockedFields?: string[];
+}
+
+export interface RemoteSearchResult {
+  Name?: string;
+  ProductionYear?: number;
+  PremiereDate?: string;
+  Overview?: string;
+  ImageUrl?: string;
+  SearchProviderName?: string;
+  ProviderIds?: Record<string, string>;
+  [key: string]: any;
+}
+
+export interface EmbyImageInfo {
+  ImageType: string;
+  ImageIndex?: number;
+  ImageTag?: string;
+  Path?: string;
+  Width?: number;
+  Height?: number;
+  Size?: number;
+}
+
+export interface EmbyRemoteImageInfo {
+  ProviderName?: string;
+  Url?: string;
+  ThumbnailUrl?: string;
+  Width?: number;
+  Height?: number;
+  Language?: string;
+  CommunityRating?: number;
+  VoteCount?: number;
+  Type?: string;
+}
+
+export interface AdminOverview {
+  systemInfo: {
+    serverName: string;
+    version: string;
+    operatingSystem: string;
+    hasUpdateAvailable: boolean;
+    id: string;
+  };
+  plugins: Array<{
+    id: string;
+    name: string;
+    version: string;
+    description?: string;
+  }>;
+  libraries: Array<{
+    itemId: string;
+    name: string;
+    collectionType: string;
+    locations: string[];
+    refreshProgress: number | null;
+    refreshStatus: string;
+  }>;
+}
+
+export interface AdminScheduledTask {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  state: 'Idle' | 'Cancelling' | 'Running' | string;
+  progress: number | null;
+  lastExecution: {
+    status: string;
+    endTimeUtc?: string;
+    errorMessage?: string;
+  } | null;
+}
+
+export interface AdminSessionItem {
+  id: string;
+  userName: string;
+  client: string;
+  deviceName: string;
+  appVersion: string;
+  lastActivityDate: string;
+  nowPlaying: {
+    name: string;
+    seriesName: string;
+    type: string;
+    playMethod: string;
+    positionTicks: number;
+    runTimeTicks: number;
+    isPaused: boolean;
+  } | null;
+}
+
+export interface AdminLogFile {
+  name: string;
+  dateModified: string;
+  size: number;
 }
 
 export interface LibraryLatestSection {
