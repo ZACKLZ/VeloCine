@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="./assets/icons/velocine-icon-rounded.png" width="96" height="96" alt="VeloCine Logo" />
+  <img src="./assets/icons/velocine-wordmark.png" width="320" alt="VeloCine" />
 </p>
-
-<h1 align="center">VeloCine</h1>
 
 <p align="center">
   <a href="./README.md">简体中文</a> | <strong>English</strong>
