@@ -194,7 +194,7 @@ export function AdminConsoleModal({ open, onClose }: AdminConsoleModalProps) {
         <div className="no-scrollbar flex items-center gap-2 overflow-x-auto border-b border-white/10 px-4 py-2.5 sm:px-5">
           {(
             [
-              { id: 'overview', label: '概览与媒体库' },
+              { id: 'overview', label: '概览' },
               { id: 'tasks', label: '计划任务' },
               { id: 'sessions', label: '活跃会话' },
               { id: 'logs', label: '系统日志' },
@@ -265,85 +265,59 @@ export function AdminConsoleModal({ open, onClose }: AdminConsoleModalProps) {
                 </div>
               </div>
 
-              {/* Actions */}
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  disabled={busyKey !== null}
-                  onClick={handleRefreshAllLibraries}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-sky-500 px-4 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
-                >
-                  {busyKey === 'scan-all' ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <FolderSync className="h-4 w-4" />
-                  )}
-                  扫描全部媒体库
-                </button>
-
-                {!confirmRestart ? (
+              {/* Primary actions */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-500/20 bg-sky-500/[0.06] p-4">
+                <div>
+                  <div className="text-sm font-semibold text-white">媒体库扫描</div>
+                  <div className="mt-0.5 text-xs text-slate-400">
+                    共 {overview.libraries.length} 个媒体库，点击立即触发 Emby 扫描
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
                     disabled={busyKey !== null}
-                    onClick={() => setConfirmRestart(true)}
-                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/15 px-4 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+                    onClick={handleRefreshAllLibraries}
+                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-sky-500 px-4 text-xs font-bold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
                   >
-                    <Power className="h-4 w-4" />
-                    重启 Emby 服务
+                    {busyKey === 'scan-all' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <FolderSync className="h-4 w-4" />
+                    )}
+                    扫描全部媒体库
                   </button>
-                ) : (
-                  <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5">
-                    <span className="text-xs text-rose-200">确认重启 Emby？</span>
+
+                  {!confirmRestart ? (
                     <button
                       type="button"
                       disabled={busyKey !== null}
-                      onClick={handleRestart}
-                      className="h-7 rounded-lg bg-rose-600 px-2.5 text-xs font-bold text-white"
+                      onClick={() => setConfirmRestart(true)}
+                      className="inline-flex h-10 items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/15 px-4 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
                     >
-                      确认
+                      <Power className="h-4 w-4" />
+                      重启 Emby 服务
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmRestart(false)}
-                      className="h-7 rounded-lg bg-white/10 px-2.5 text-xs text-slate-200"
-                    >
-                      取消
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Libraries */}
-              <div className="space-y-2.5">
-                <div className="text-sm font-semibold text-white">
-                  媒体库列表（{overview.libraries.length}）
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {overview.libraries.map((lib) => (
-                    <div
-                      key={lib.itemId || lib.name}
-                      className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-semibold text-white">{lib.name}</span>
-                        <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-300">
-                          {lib.collectionType}
-                        </span>
-                      </div>
-                      {lib.locations.length > 0 && (
-                        <div className="mt-2 space-y-1">
-                          {lib.locations.map((loc) => (
-                            <div
-                              key={loc}
-                              className="truncate rounded-lg bg-black/30 px-2 py-1 font-mono text-[11px] text-slate-400"
-                            >
-                              {loc}
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                  ) : (
+                    <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5">
+                      <span className="text-xs text-rose-200">确认重启 Emby？</span>
+                      <button
+                        type="button"
+                        disabled={busyKey !== null}
+                        onClick={handleRestart}
+                        className="h-7 rounded-lg bg-rose-600 px-2.5 text-xs font-bold text-white"
+                      >
+                        确认
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRestart(false)}
+                        className="h-7 rounded-lg bg-white/10 px-2.5 text-xs text-slate-200"
+                      >
+                        取消
+                      </button>
                     </div>
-                  ))}
+                  )}
                 </div>
               </div>
 
